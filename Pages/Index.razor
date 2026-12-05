@@ -5,110 +5,49 @@
 
 <h1>🏠 Estarelq</h1>
 
+<p>Emlak ve müşteri yönetim platformu</p>
+
 <div class="cards">
 
     <div class="card">
-        <h3>🏢 İlanlar</h3>
+        <h3>🏢 Aktif İlanlar</h3>
         <h2>@propertyCount</h2>
-        <p>Aktif ilan</p>
+        <a href="/search">İlanları incele</a>
     </div>
 
     <div class="card">
-        <h3>👥 Müşteriler</h3>
-        <h2>@customerCount</h2>
-        <p>Users tablosu</p>
+        <h3>👥 Müşteri Yönetimi</h3>
+        <p>Müşterilerinizi güvenli şekilde yönetin.</p>
     </div>
 
     <div class="card">
-        <h3>🎯 Lead</h3>
-        <h2>@leadCount</h2>
-        <p>Potansiyel müşteri</p>
+        <h3>🎯 CRM</h3>
+        <p>Potansiyel müşterilerinizi takip edin.</p>
     </div>
 
     <div class="card">
-        <h3>💰 Gelir</h3>
-        <h2>₺@income.ToString("N0")</h2>
-        <p>Alınmış gelir</p>
+        <h3>📊 Performans</h3>
+        <p>İlan ve satış performansınızı yönetin.</p>
     </div>
 
 </div>
 
-@if (activities.Count == 0)
-{
-    <p>Henüz aktivite bulunmuyor.</p>
-}
-else
-{
-    <table>
-        <thead>
-            <tr>
-                <th>Başlık</th>
-                <th>Aktivite</th>
-                <th>Sonuç</th>
-                <th>Tarih</th>
-            </tr>
-        </thead>
-
-        <tbody>
-            @foreach (var item in activities)
-            {
-                <tr>
-                    <td>@item.Title</td>
-                    <td>@item.ActivityType</td>
-                    <td>@item.Result</td>
-                    <td>@item.ActivityDate.ToString("dd.MM.yyyy HH:mm")</td>
-                </tr>
-            }
-        </tbody>
-    </table>
-}
-
 @code {
-
     private int propertyCount;
-    private int customerCount;
-    private int leadCount;
-    private decimal income;
-
-    private List<REAL_ESTATE_CLEAN.Core.Persistence.LeadActivity> activities = new();
 
     protected override async Task OnInitializedAsync()
     {
         propertyCount = await Db.Properties
+            .AsNoTracking()
             .CountAsync(x => x.IsActive);
-
-        customerCount = await Db.Users
-            .CountAsync();
-
-        leadCount = await Db.Leads
-            .CountAsync();
-
-        var receivedIncomes = await Db.PropertyIncomes
-            .Where(x => x.IsReceived)
-            .Select(x => x.Amount)
-            .ToListAsync();
-
-        income = receivedIncomes.Sum();
-
-        activities = await Db.LeadActivities
-            .OrderByDescending(x => x.ActivityDate)
-            .Take(10)
-            .ToListAsync();
-
-        Console.WriteLine("================================");
-        Console.WriteLine($"DASHBOARD USERS = {customerCount}");
-        Console.WriteLine($"DASHBOARD PROPERTIES = {propertyCount}");
-        Console.WriteLine($"DASHBOARD LEADS = {leadCount}");
-        Console.WriteLine($"DASHBOARD INCOME = {income}");
-        Console.WriteLine("================================");
     }
 }
 
 <style>
-
 .cards {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns:
+        repeat(auto-fit, minmax(210px, 1fr));
     gap: 20px;
     margin-bottom: 30px;
 }
@@ -124,19 +63,4 @@ else
     font-size: 32px;
     margin: 10px 0;
 }
-
-table {
-    width: 100%;
-    margin-top: 20px;
-    border-collapse: collapse;
-    background: white;
-}
-
-th,
-td {
-    padding: 15px;
-    border-bottom: 1px solid #ddd;
-    text-align: left;
-}
-
 </style>
