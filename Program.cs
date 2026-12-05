@@ -562,6 +562,22 @@ builder.Services.AddRateLimiter(options =>
 
 var app = builder.Build();
 
+// Apply database migrations before starting background workers.
+using (var databaseScope = app.Services.CreateScope())
+{
+    var database = databaseScope.ServiceProvider
+        .GetRequiredService<AppDbContext>();
+
+    app.Logger.LogInformation(
+        "Applying database migrations.");
+
+    await database.Database.MigrateAsync();
+
+    app.Logger.LogInformation(
+        "Database migrations completed successfully.");
+}
+
+
 // Protect virtual tour files before static file serving.
 app.UseMiddleware<
     REAL_ESTATE_CLEAN.Infrastructure.Middleware.VirtualTourMediaMiddleware>();
