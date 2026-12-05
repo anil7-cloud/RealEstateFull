@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
@@ -11,6 +12,24 @@ using REAL_ESTATE_CLEAN.Core.Application;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
+
+var dataProtectionPath =
+    Environment.GetEnvironmentVariable("DATA_PROTECTION_KEYS_PATH");
+
+if (!string.IsNullOrWhiteSpace(dataProtectionPath))
+{
+    if (!Path.IsPathFullyQualified(dataProtectionPath))
+        throw new InvalidOperationException(
+            "DATA_PROTECTION_KEYS_PATH must be absolute.");
+
+    Directory.CreateDirectory(dataProtectionPath);
+
+    builder.Services.AddDataProtection()
+        .PersistKeysToFileSystem(
+            new DirectoryInfo(dataProtectionPath))
+        .SetApplicationName("Estarelq");
+}
+
 
 // JWT authentication for SignalR
 builder.Services
@@ -582,7 +601,133 @@ using (var databaseScope = app.Services.CreateScope())
 app.UseMiddleware<
     REAL_ESTATE_CLEAN.Infrastructure.Middleware.VirtualTourMediaMiddleware>();
 
+
+app.Use(async (context, next) =>
+{
+    var path = context.Request.Path.Value ?? "";
+
+    var isPublicMedia =
+        path.StartsWith(
+            "/uploads/properties/images/",
+            StringComparison.OrdinalIgnoreCase) ||
+        path.StartsWith(
+            "/uploads/properties/videos/",
+            StringComparison.OrdinalIgnoreCase);
+
+    if (isPublicMedia)
+    {
+        try
+        {
+            var root =
+                REAL_ESTATE_CLEAN.Infrastructure.Storage
+                    .PublicMediaStorage.GetRoot(app.Environment);
+
+            var directory = new DirectoryInfo(root);
+
+            while (directory != null)
+            {
+                if ((directory.Attributes &
+                    FileAttributes.ReparsePoint) != 0)
+                {
+                    context.Response.StatusCode = 404;
+                    return;
+                }
+
+                directory = directory.Parent;
+            }
+
+            var current = root;
+
+            foreach (var segment in path.TrimStart('/').Split('/'))
+            {
+                if (string.IsNullOrWhiteSpace(segment) ||
+                    segment == "." ||
+                    segment == ".." ||
+                    segment.Contains((char)92))
+                {
+                    context.Response.StatusCode = 404;
+                    return;
+                }
+
+                current = Path.Combine(current, segment);
+
+                var attributes = File.GetAttributes(current);
+
+                if ((attributes &
+                    FileAttributes.ReparsePoint) != 0)
+                {
+                    context.Response.StatusCode = 404;
+                    return;
+                }
+            }
+        }
+        catch (IOException)
+        {
+            context.Response.StatusCode = 404;
+            return;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            context.Response.StatusCode = 404;
+            return;
+        }
+    }
+
+    await next(context);
+});
+
 app.UseStaticFiles();
+
+var publicMediaRoot =
+    Environment.GetEnvironmentVariable("PUBLIC_MEDIA_ROOT");
+
+if (!string.IsNullOrWhiteSpace(publicMediaRoot))
+{
+    var mediaRoot =
+        REAL_ESTATE_CLEAN.Infrastructure.Storage
+            .PublicMediaStorage.GetRoot(app.Environment);
+
+    foreach (var folder in new[] { "images", "videos" })
+    {
+        var mediaDirectory = Path.Combine(
+            mediaRoot, "uploads", "properties", folder);
+
+        Directory.CreateDirectory(mediaDirectory);
+
+        app.UseStaticFiles(new StaticFileOptions
+        {
+            FileProvider =
+                new Microsoft.Extensions.FileProviders
+                    .PhysicalFileProvider(mediaDirectory),
+
+            RequestPath = "/uploads/properties/" + folder,
+
+            ContentTypeProvider =
+                new Microsoft.AspNetCore.StaticFiles
+                    .FileExtensionContentTypeProvider(
+                        new Dictionary<string, string>(
+                            StringComparer.OrdinalIgnoreCase)
+                        {
+                            [".jpg"] = "image/jpeg",
+                            [".jpeg"] = "image/jpeg",
+                            [".png"] = "image/png",
+                            [".webp"] = "image/webp",
+                            [".mp4"] = "video/mp4",
+                            [".webm"] = "video/webm",
+                            [".mov"] = "video/quicktime"
+                        }),
+
+            OnPrepareResponse = context =>
+            {
+                context.Context.Response.Headers[
+                    "X-Content-Type-Options"] = "nosniff";
+            },
+
+            ServeUnknownFileTypes = false
+        });
+    }
+}
+
 // Reject unsupported Iyzico callback requests before MVC.
 app.Use(async (context, next) =>
 {

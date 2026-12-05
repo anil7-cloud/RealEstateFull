@@ -136,7 +136,7 @@ public class PropertyMediaController : ControllerBase
         };
 
         var uploadDirectory = Path.Combine(
-            _environment.WebRootPath,
+            REAL_ESTATE_CLEAN.Infrastructure.Storage.PublicMediaStorage.GetRoot(_environment),
             "uploads",
             "properties",
             "images",
@@ -304,7 +304,7 @@ public class PropertyMediaController : ControllerBase
         }
 
         var uploadDirectory = Path.Combine(
-            _environment.WebRootPath,
+            REAL_ESTATE_CLEAN.Infrastructure.Storage.PublicMediaStorage.GetRoot(_environment),
             "uploads",
             "properties",
             "videos",

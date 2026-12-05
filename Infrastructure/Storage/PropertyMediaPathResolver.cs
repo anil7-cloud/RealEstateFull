@@ -46,7 +46,7 @@ public static class PropertyMediaPathResolver
         var root = Path.GetFullPath(
             mediaType == "Panorama360"
                 ? ProtectedMediaStorage.GetRoot(environment)
-                : environment.WebRootPath);
+                : PublicMediaStorage.GetRoot(environment));
 
         var physicalPath = Path.GetFullPath(
             Path.Combine(
