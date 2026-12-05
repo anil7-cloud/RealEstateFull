@@ -1,3 +1,5 @@
+@using Microsoft.JSInterop
+@inject IJSRuntime MediaSessionJS
 @page "/login"
 
 @using REAL_ESTATE_CLEAN.Infrastructure.Auth
@@ -36,6 +38,13 @@
 
 @code {
 
+    [Microsoft.AspNetCore.Components.Parameter]
+    [Microsoft.AspNetCore.Components.SupplyParameterFromQuery(
+        Name = "selectPackage")]
+    public bool SelectPackage { get; set; }
+
+
+
     private string email = "";
     private string password = "";
 
@@ -71,16 +80,40 @@
                 return;
             }
 
+            var token = Auth.GenerateToken(user);
+
             CurrentUser.SetUser(
                 user.Id,
                 user.Email,
                 user.Role);
 
+            CurrentUser.SetAccessToken(token);
+
+            try
+            {
+                var mediaStarted =
+                    await MediaSessionJS.InvokeAsync<bool>(
+                        "estarelqMediaSession.start",
+                        token);
+
+                if (!mediaStarted)
+                {
+                    Console.WriteLine(
+                        "MEDIA SESSION START FAILED");
+                }
+            }
+            catch (Exception)
+            {
+                Console.WriteLine(
+                    "MEDIA SESSION CONNECTION FAILED");
+            }
+
+
             success = "Giriş başarılı.";
 
             await Task.Delay(300);
 
-            Nav.NavigateTo("/");
+            Nav.NavigateTo(SelectPackage ? "/packages" : "/");
         }
         catch (Exception ex)
         {

@@ -96,11 +96,111 @@ namespace REAL_ESTATE_CLEAN.Services.Ai
             return scene;
         }
 
+
+
+        public async Task<bool> SetPublicationAsync(
+            Guid tourId,
+            bool isPublished,
+            CancellationToken cancellationToken = default)
+        {
+            var tour = await _dbContext.PropertyVirtualTours
+                .FirstOrDefaultAsync(
+                    x => x.Id == tourId,
+                    cancellationToken);
+
+            if (tour == null)
+                return false;
+
+            if (isPublished)
+            {
+                if (!tour.IsActive)
+                    throw new ArgumentException(
+                        "Pasif sanal tur yayınlanamaz.");
+
+                var propertyActive = await _dbContext.Properties
+                    .AsNoTracking()
+                    .AnyAsync(x =>
+                        x.Id == tour.PropertyId &&
+                        x.IsActive,
+                        cancellationToken);
+
+                if (!propertyActive)
+                    throw new ArgumentException(
+                        "Pasif veya bulunamayan ilan yayınlanamaz.");
+
+                var hasScene = await _dbContext
+                    .PropertyVirtualTourScenes
+                    .AnyAsync(x =>
+                        x.VirtualTourId == tourId &&
+                        x.PanoramaUrl != null &&
+                        x.PanoramaUrl.Trim() != "",
+                        cancellationToken);
+
+                var hasModel = await _dbContext
+                    .PropertyThreeDimensionalModels
+                    .AnyAsync(x =>
+                        x.VirtualTourId == tourId &&
+                        x.ModelUrl != null &&
+                        x.ModelUrl.Trim() != "",
+                        cancellationToken);
+
+                if (!hasScene && !hasModel)
+                    throw new ArgumentException(
+                        "İçeriği olmayan sanal tur yayınlanamaz.");
+            }
+
+            tour.IsPublished = isPublished;
+            tour.UpdatedAt = DateTime.UtcNow;
+
+            await _dbContext.SaveChangesAsync(
+                cancellationToken);
+
+            return true;
+        }
+
+        private async Task ValidateHotspotTargetAsync(
+            Guid sourceSceneId,
+            Guid? targetSceneId,
+            CancellationToken cancellationToken)
+        {
+            var sourceTourId = await _dbContext
+                .PropertyVirtualTourScenes
+                .AsNoTracking()
+                .Where(x => x.Id == sourceSceneId)
+                .Select(x => (Guid?)x.VirtualTourId)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (!sourceTourId.HasValue)
+                throw new ArgumentException(
+                    "Kaynak sahne bulunamadı.");
+
+            if (!targetSceneId.HasValue)
+                return;
+
+            var validTarget = await _dbContext
+                .PropertyVirtualTourScenes
+                .AsNoTracking()
+                .AnyAsync(x =>
+                    x.Id == targetSceneId.Value &&
+                    x.VirtualTourId == sourceTourId.Value,
+                    cancellationToken);
+
+            if (!validTarget)
+                throw new ArgumentException(
+                    "Hedef sahne aynı sanal tura ait olmalıdır.");
+        }
+
         public async Task<PropertyVirtualTourHotspot>
             AddHotspotAsync(
                 PropertyVirtualTourHotspot hotspot,
                 CancellationToken cancellationToken = default)
         {
+
+            await ValidateHotspotTargetAsync(
+                hotspot.SceneId,
+                hotspot.TargetSceneId,
+                cancellationToken);
+
             if (hotspot.Id == Guid.Empty)
                 hotspot.Id = Guid.NewGuid();
 
@@ -159,6 +259,12 @@ namespace REAL_ESTATE_CLEAN.Services.Ai
 
             if (existing == null)
                 return null;
+
+            await ValidateHotspotTargetAsync(
+                existing.SceneId,
+                hotspot.TargetSceneId,
+                cancellationToken);
+
 
             existing.Title =
                 hotspot.Title;

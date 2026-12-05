@@ -4,6 +4,10 @@ using REAL_ESTATE_CLEAN.Core.Application.Interfaces.Services;
 
 namespace REAL_ESTATE_CLEAN.Presentation.Api.Controllers
 {
+    [Microsoft.AspNetCore.Authorization.Authorize(
+        AuthenticationSchemes = "Bearer")]
+    [Microsoft.AspNetCore.Mvc.TypeFilter(
+        typeof(REAL_ESTATE_CLEAN.Infrastructure.Auth.MatchAccessExceptionFilter))]
     [ApiController]
     [Route("api/property-customer-match")]
     public class PropertyCustomerMatchController : ControllerBase

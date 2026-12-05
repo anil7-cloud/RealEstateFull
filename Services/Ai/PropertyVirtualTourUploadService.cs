@@ -1,3 +1,4 @@
+using REAL_ESTATE_CLEAN.Infrastructure.Storage;
 using Microsoft.AspNetCore.Http;
 
 namespace REAL_ESTATE_CLEAN.Services.Ai
@@ -111,16 +112,7 @@ namespace REAL_ESTATE_CLEAN.Services.Ai
                 extension.ToLowerInvariant();
 
             var webRoot =
-                _environment.WebRootPath;
-
-            if (string.IsNullOrWhiteSpace(
-                    webRoot))
-            {
-                webRoot =
-                    Path.Combine(
-                        _environment.ContentRootPath,
-                        "wwwroot");
-            }
+                ProtectedMediaStorage.GetRoot(_environment);
 
             var relativeDirectory =
                 Path.Combine(

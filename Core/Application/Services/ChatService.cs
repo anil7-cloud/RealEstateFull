@@ -67,6 +67,31 @@ public class ChatService
             x.ReceiverId == receiverId && !x.IsRead);
     }
 
+    public async Task<int> MarkConversationAsReadAsync(
+        int receiverId,
+        int senderId)
+    {
+        if (receiverId <= 0 ||
+            senderId <= 0 ||
+            receiverId == senderId)
+            return 0;
+
+        var unreadMessages = await _context.ChatMessages
+            .Where(x =>
+                x.ReceiverId == receiverId &&
+                x.SenderId == senderId &&
+                !x.IsRead)
+            .ToListAsync();
+
+        foreach (var item in unreadMessages)
+            item.IsRead = true;
+
+        if (unreadMessages.Count > 0)
+            await _context.SaveChangesAsync();
+
+        return unreadMessages.Count;
+    }
+
     public async Task MarkAsRead(int messageId)
     {
         var message = await _context.ChatMessages.FindAsync(messageId);

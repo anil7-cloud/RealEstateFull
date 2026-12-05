@@ -1,10 +1,20 @@
 @page "/lead-email"
 
-@inject HttpClient Http
+@using REAL_ESTATE_CLEAN.Infrastructure.Auth
+@using REAL_ESTATE_CLEAN.Core.Application.Subscriptions
+@using System.Net.Http.Headers
+@using System.Net.Http.Json
+@inject CurrentUserService CurrentUser
+@inject FeatureAccessService Features
+@inject NavigationManager Navigation
 
 <h1>Lead Emails</h1>
 
-@if (emails == null)
+@if (!string.IsNullOrEmpty(loadError))
+{
+    <p role="alert">@loadError</p>
+}
+else if (emails == null)
 {
     <p>Yükleniyor...</p>
 }
@@ -48,11 +58,46 @@ else
     private List<EmailDto>? emails;
 
 
+
+    private string? loadError;
+
     protected override async Task OnInitializedAsync()
     {
-        emails = await Http.GetFromJsonAsync<List<EmailDto>>(
-            "api/lead-email");
+        try
+        {
+            if (!CurrentUser.IsAuthenticated ||
+                CurrentUser.UserId is not int userId ||
+                userId <= 0 ||
+                string.IsNullOrWhiteSpace(CurrentUser.AccessToken))
+            {
+                loadError = "Lutfen giris yapiniz.";
+                return;
+            }
+
+            if (!await Features.CanAccessAsync(
+                userId, PackageFeature.AdvancedCrm))
+            {
+                loadError = "Standard veya ust paket gereklidir.";
+                return;
+            }
+
+            using var client = new HttpClient();
+
+            client.BaseAddress = new Uri(Navigation.BaseUri);
+
+            client.DefaultRequestHeaders.Authorization =
+                new AuthenticationHeaderValue(
+                    "Bearer", CurrentUser.AccessToken);
+
+            emails = await client.GetFromJsonAsync<List<EmailDto>>(
+                "api/lead-email");
+        }
+        catch
+        {
+            loadError = "CRM verileri yuklenemedi.";
+        }
     }
+
 
 
     public class EmailDto

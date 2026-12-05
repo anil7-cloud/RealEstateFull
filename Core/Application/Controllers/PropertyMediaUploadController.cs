@@ -4,6 +4,7 @@ using Services;
 
 namespace REAL_ESTATE_CLEAN.Core.Application.Controllers;
 
+[NonController]
 [ApiController]
 [Route("api/[controller]")]
 public class PropertyMediaUploadController : ControllerBase

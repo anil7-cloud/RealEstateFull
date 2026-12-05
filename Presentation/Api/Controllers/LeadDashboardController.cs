@@ -3,6 +3,10 @@ using REAL_ESTATE_CLEAN.Core.Application.Services;
 
 namespace REAL_ESTATE_CLEAN.Presentation.Api.Controllers;
 
+[Microsoft.AspNetCore.Authorization.Authorize(
+    AuthenticationSchemes = "Bearer")]
+[Microsoft.AspNetCore.Mvc.TypeFilter(
+    typeof(REAL_ESTATE_CLEAN.Infrastructure.Auth.MatchAccessExceptionFilter))]
 [ApiController]
 [Route("api/lead-dashboard")]
 public class LeadDashboardController : ControllerBase

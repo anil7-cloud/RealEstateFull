@@ -62,6 +62,27 @@ namespace REAL_ESTATE_CLEAN.Services.Ai
                     cancellationToken);
         }
 
+
+        public async Task SetPublicationAsync(
+            Guid tourId,
+            bool isPublished,
+            CancellationToken cancellationToken = default)
+        {
+            if (tourId == Guid.Empty)
+                throw new ArgumentException(
+                    "Sanal tur kimliği geçersiz.");
+
+            var updated = await _repository
+                .SetPublicationAsync(
+                    tourId,
+                    isPublished,
+                    cancellationToken);
+
+            if (!updated)
+                throw new KeyNotFoundException(
+                    "Sanal tur bulunamadı.");
+        }
+
         public Task<List<PropertyVirtualTour>>
             GetPropertyToursAsync(
                 int propertyId,

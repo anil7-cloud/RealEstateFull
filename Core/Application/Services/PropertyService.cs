@@ -1,3 +1,4 @@
+using REAL_ESTATE_CLEAN.Core.Application.Subscriptions;
 using REAL_ESTATE_CLEAN.Core.Application.DTO;
 using REAL_ESTATE_CLEAN.Core.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -7,6 +8,7 @@ namespace REAL_ESTATE_CLEAN.Core.Application.Services;
 public class PropertyService
 {
     private readonly AppDbContext _context;
+    private readonly PropertyPublicationService _publicationService;
     private readonly SavedSearchService _savedSearchService;
     private readonly NotificationService _notificationService;
     private readonly SpamProtectionService _spamProtectionService;
@@ -15,12 +17,14 @@ public class PropertyService
         AppDbContext context,
         SavedSearchService savedSearchService,
         NotificationService notificationService,
-        SpamProtectionService spamProtectionService)
+        SpamProtectionService spamProtectionService,
+        PropertyPublicationService publicationService)
     {
         _context = context;
         _savedSearchService = savedSearchService;
         _notificationService = notificationService;
         _spamProtectionService = spamProtectionService;
+        _publicationService = publicationService;
     }
 
     private IQueryable<PropertyDto> BuildQuery()
@@ -40,7 +44,7 @@ public class PropertyService
                 CoverImageUrl = _context.PropertyMedia
                     .Where(m =>
                         m.PropertyId == x.Id &&
-                        m.MediaType == "Image")
+                        m.MediaType == "Image" && m.IsActive)
                     .OrderByDescending(m => m.IsPrimary)
                     .ThenBy(m => m.DisplayOrder)
                     .Select(m => m.MediaUrl)
@@ -71,7 +75,7 @@ public class PropertyService
                 CoverImageUrl = _context.PropertyMedia
                     .Where(m =>
                         m.PropertyId == x.Id &&
-                        m.MediaType == "Image")
+                        m.MediaType == "Image" && m.IsActive)
                     .OrderByDescending(m => m.IsPrimary)
                     .ThenBy(m => m.DisplayOrder)
                     .Select(m => m.MediaUrl)
@@ -176,7 +180,7 @@ public class PropertyService
                 CoverImageUrl = _context.PropertyMedia
                     .Where(m =>
                         m.PropertyId == x.Id &&
-                        m.MediaType == "Image")
+                        m.MediaType == "Image" && m.IsActive)
                     .OrderByDescending(m => m.IsPrimary)
                     .ThenBy(m => m.DisplayOrder)
                     .Select(m => m.MediaUrl)
@@ -202,9 +206,9 @@ public class PropertyService
         property.ViewCount = 0;
         property.CreatedAt = DateTime.UtcNow;
 
-        _context.Properties.Add(property);
-
-        await _context.SaveChangesAsync();
+        await _publicationService.PublishAsync(
+            property,
+            property.AppUserId);
 
         await _savedSearchService.NotifyMatchingUsers(
             property,
@@ -230,7 +234,7 @@ public class PropertyService
                 CoverImageUrl = _context.PropertyMedia
                     .Where(m =>
                         m.PropertyId == x.Id &&
-                        m.MediaType == "Image")
+                        m.MediaType == "Image" && m.IsActive)
                     .OrderByDescending(m => m.IsPrimary)
                     .ThenBy(m => m.DisplayOrder)
                     .Select(m => m.MediaUrl)
@@ -321,79 +325,78 @@ public class PropertyService
         int mediaId,
         int userId)
     {
+        if (mediaId <= 0 || userId <= 0)
+            return false;
+
+        await using var transaction =
+            await _context.Database.BeginTransactionAsync();
+
         var media = await _context.PropertyMedia
-            .FirstOrDefaultAsync(x => x.Id == mediaId);
+            .FirstOrDefaultAsync(x =>
+                x.Id == mediaId &&
+                _context.Properties.Any(p =>
+                    p.Id == x.PropertyId &&
+                    p.AppUserId == userId));
 
         if (media is null)
             return false;
 
-        var property = await _context.Properties
-            .FirstOrDefaultAsync(x =>
-                x.Id == media.PropertyId &&
-                x.AppUserId == userId);
+        if (media.IsPrimary)
+        {
+            var nextImage = await _context.PropertyMedia
+                .Where(x =>
+                    x.PropertyId == media.PropertyId &&
+                    x.Id != mediaId &&
+                    x.MediaType == "Image" &&
+                    x.IsActive)
+                .OrderBy(x => x.DisplayOrder)
+                .ThenBy(x => x.Id)
+                .FirstOrDefaultAsync();
 
-        if (property is null)
-            return false;
+            if (nextImage is not null)
+                nextImage.IsPrimary = true;
+        }
 
         _context.PropertyMedia.Remove(media);
 
         await _context.SaveChangesAsync();
 
+        await transaction.CommitAsync();
+
         return true;
     }
 
-    public async Task<bool> SetCoverByUserId(
+    public Task<bool> SetCoverByUserId(
         int mediaId,
         int userId)
     {
-        var media = await _context.PropertyMedia
-            .FirstOrDefaultAsync(x => x.Id == mediaId);
-
-        if (media is null)
-            return false;
-
-        var property = await _context.Properties
-            .FirstOrDefaultAsync(x =>
-                x.Id == media.PropertyId &&
-                x.AppUserId == userId);
-
-        if (property is null)
-            return false;
-
-        var propertyMedia = await _context.PropertyMedia
-            .Where(x => x.PropertyId == property.Id)
-            .ToListAsync();
-
-        foreach (var item in propertyMedia)
-        {
-            item.IsPrimary = item.Id == mediaId;
-        }
-
-        await _context.SaveChangesAsync();
-
-        return true;
+        return SetCoverMediaByUserId(mediaId, userId);
     }
 
     public async Task<bool> SetCoverMediaByUserId(
         int mediaId,
         int userId)
     {
+        if (mediaId <= 0 || userId <= 0)
+            return false;
+
+        await using var transaction =
+            await _context.Database.BeginTransactionAsync();
+
         var media = await _context.PropertyMedia
-            .FirstOrDefaultAsync(x => x.Id == mediaId);
+            .FirstOrDefaultAsync(x =>
+                x.Id == mediaId &&
+                x.MediaType == "Image" &&
+                x.IsActive &&
+                _context.Properties.Any(p =>
+                    p.Id == x.PropertyId &&
+                    p.AppUserId == userId));
 
         if (media is null)
             return false;
 
-        var property = await _context.Properties
-            .FirstOrDefaultAsync(x =>
-                x.Id == media.PropertyId &&
-                x.AppUserId == userId);
-
-        if (property is null)
-            return false;
-
         var propertyMedia = await _context.PropertyMedia
-            .Where(x => x.PropertyId == property.Id)
+            .Where(x => x.PropertyId == media.PropertyId)
             .ToListAsync();
 
         foreach (var item in propertyMedia)
@@ -402,6 +405,8 @@ public class PropertyService
         }
 
         await _context.SaveChangesAsync();
+
+        await transaction.CommitAsync();
 
         return true;
     }
@@ -484,7 +489,7 @@ public class PropertyService
                 CoverImageUrl = _context.PropertyMedia
                     .Where(m =>
                         m.PropertyId == x.Id &&
-                        m.MediaType == "Image")
+                        m.MediaType == "Image" && m.IsActive)
                     .OrderByDescending(m => m.IsPrimary)
                     .ThenBy(m => m.DisplayOrder)
                     .Select(m => m.MediaUrl)

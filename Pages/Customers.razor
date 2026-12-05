@@ -1,93 +1,404 @@
 @page "/customers"
 
-@using Microsoft.EntityFrameworkCore
-@inject AppDbContext Context
+@using REAL_ESTATE_CLEAN.Core.Persistence
+@using REAL_ESTATE_CLEAN.Core.Application.Subscriptions
+@using REAL_ESTATE_CLEAN.Infrastructure.Auth
 
+@inject CustomerManagementService CustomerManager
+@inject CurrentUserService CurrentUser
 
 <h1>👥 Müşteriler</h1>
 
-
-<table>
-
-<thead>
-<tr>
-<th>Ad Soyad</th>
-<th>Telefon</th>
-<th>Email</th>
-<th>Kaynak</th>
-<th>Durum</th>
-<th>Tarih</th>
-</tr>
-</thead>
-
-
-<tbody>
-
-@foreach(var customer in customers)
+@if (!CurrentUser.IsAuthenticated)
 {
+    <p>Müşterilerinizi görüntülemek için giriş yapmalısınız.</p>
 
-<tr>
-
-<td>
-@customer.FullName
-</td>
-
-
-<td>
-@customer.PhoneNumber
-</td>
-
-
-<td>
-@customer.Email
-</td>
-
-
-<td>
-@customer.Source
-</td>
-
-
-<td>
-<span class="status">
-@customer.Status
-</span>
-</td>
-
-
-<td>
-@customer.CreatedAt.ToShortDateString()
-</td>
-
-
-</tr>
-
+    <a href="/login">Giriş Yap</a>
 }
+else
+{
+    @if (quota is not null)
+    {
+        <div class="customer-quota">
 
-</tbody>
+            <strong>Mevcut Paket: @quota.PlanName</strong>
 
-</table>
+            <span>
+                Kullanılan: @quota.Used /
+                @(quota.Limit?.ToString() ?? "Sınırsız")
+            </span>
 
+            <span>
+                Kalan Hak:
+                @(quota.Remaining?.ToString() ?? "Sınırsız")
+            </span>
 
+            <a href="/packages">Paketleri İncele</a>
+
+        </div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(message))
+    {
+        <p class="customer-message">@message</p>
+    }
+
+    <button class="customer-button"
+            disabled="@(busy || quota?.CanAdd != true)"
+            @onclick="StartCreate">
+        + Yeni Müşteri
+    </button>
+
+    @if (showForm)
+    {
+        <div class="customer-form">
+
+            <h3>
+                @(editingId.HasValue
+                    ? "Müşteri Düzenle"
+                    : "Yeni Müşteri")
+            </h3>
+
+            <label>Ad Soyad</label>
+            <input value="@form.FullName" @oninput="ChangeFullName" />
+
+            <label>Telefon</label>
+            <input value="@form.PhoneNumber" @oninput="ChangePhoneNumber" />
+
+            <label>Email</label>
+            <input type="email" value="@form.Email" @oninput="ChangeEmail" />
+
+            <label>Kaynak</label>
+            <input value="@form.Source" @oninput="ChangeSource" />
+
+            @if (editingId.HasValue)
+            {
+                <label>Durum</label>
+
+                <select value="@form.Status" @onchange="ChangeStatus">
+                    <option value="New">Yeni</option>
+                    <option value="Contacted">İletişim Kuruldu</option>
+                    <option value="Interested">İlgileniyor</option>
+                    <option value="Negotiation">Görüşme</option>
+                    <option value="Closed">Tamamlandı</option>
+                </select>
+            }
+
+            <label>Notlar</label>
+            <textarea value="@form.Notes" @oninput="ChangeNotes"></textarea>
+
+            <div>
+                <button class="customer-button"
+                        disabled="@busy"
+                        @onclick="SaveCustomer">
+                    Kaydet
+                </button>
+
+                <button disabled="@busy"
+                        @onclick="CancelForm">
+                    İptal
+                </button>
+            </div>
+
+        </div>
+    }
+
+    <table>
+
+        <thead>
+            <tr>
+                <th>Ad Soyad</th>
+                <th>Telefon</th>
+                <th>Email</th>
+                <th>Kaynak</th>
+                <th>Durum</th>
+                <th>Tarih</th>
+                <th>İşlemler</th>
+            </tr>
+        </thead>
+
+        <tbody>
+
+            @foreach (var customer in customers)
+            {
+                <tr>
+                    <td>@customer.FullName</td>
+                    <td>@customer.PhoneNumber</td>
+                    <td>@customer.Email</td>
+                    <td>@customer.Source</td>
+
+                    <td>
+                        <span class="status">
+                            @customer.Status
+                        </span>
+                    </td>
+
+                    <td>
+                        @customer.CreatedAt.ToShortDateString()
+                    </td>
+
+                    <td>
+                        <button disabled="@busy"
+                                @onclick="() => StartEdit(customer)">
+                            Düzenle
+                        </button>
+
+                        @if (pendingDeleteId == customer.Id)
+                        {
+                            <button disabled="@busy"
+                                    @onclick="() => DeleteCustomer(customer.Id)">
+                                Silmeyi Onayla
+                            </button>
+
+                            <button disabled="@busy"
+                                    @onclick="CancelDelete">
+                                Vazgeç
+                            </button>
+                        }
+                        else
+                        {
+                            <button disabled="@busy"
+                                    @onclick="() => RequestDelete(customer.Id)">
+                                Sil
+                            </button>
+                        }
+                    </td>
+                </tr>
+            }
+
+            @if (customers.Count == 0)
+            {
+                <tr>
+                    <td colspan="7">
+                        Henüz müşteri kaydınız bulunmuyor.
+                    </td>
+                </tr>
+            }
+
+        </tbody>
+
+    </table>
+}
 
 @code {
 
-private List<CustomerLead> customers = new();
+    private void ChangeFullName(ChangeEventArgs e)
+    {
+        form.FullName = e.Value?.ToString() ?? "";
+    }
+
+    private void ChangePhoneNumber(ChangeEventArgs e)
+    {
+        form.PhoneNumber = e.Value?.ToString() ?? "";
+    }
+
+    private void ChangeEmail(ChangeEventArgs e)
+    {
+        form.Email = e.Value?.ToString() ?? "";
+    }
+
+    private void ChangeSource(ChangeEventArgs e)
+    {
+        form.Source = e.Value?.ToString() ?? "";
+        Console.WriteLine("CUSTOMER SOURCE CHANGED");
+    }
+
+    private void ChangeNotes(ChangeEventArgs e)
+    {
+        form.Notes = e.Value?.ToString() ?? "";
+    }
+
+    private void ChangeStatus(ChangeEventArgs e)
+    {
+        form.Status = e.Value?.ToString() ?? "New";
+        Console.WriteLine("CUSTOMER STATUS CHANGED");
+    }
 
 
+    private List<CustomerLead> customers = new();
 
-protected override async Task OnInitializedAsync()
-{
+    private CustomerQuotaResult? quota;
 
-    customers = await Context.CustomerLeads
-        .OrderByDescending(x => x.CreatedAt)
-        .ToListAsync();
+    private CustomerLead form = new();
 
+    private Guid? editingId;
+
+    private Guid? pendingDeleteId;
+
+    private bool showForm;
+
+    private bool busy;
+
+    private string message = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!CurrentUser.IsAuthenticated)
+            return;
+
+        try
+        {
+            await LoadCustomers();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine(ex);
+            message = "Müşteriler yüklenemedi.";
+        }
+    }
+
+    private async Task LoadCustomers()
+    {
+        customers = await CustomerManager.GetAllAsync();
+
+        quota = await CustomerManager.GetQuotaAsync();
+    }
+
+    private void StartCreate()
+    {
+        if (busy || quota?.CanAdd != true)
+            return;
+
+        form = new CustomerLead();
+
+        editingId = null;
+
+        message = "";
+
+        showForm = true;
+    }
+
+    private void StartEdit(CustomerLead customer)
+    {
+        if (busy)
+            return;
+
+        editingId = customer.Id;
+
+        form = new CustomerLead
+        {
+            FullName = customer.FullName,
+            PhoneNumber = customer.PhoneNumber,
+            Email = customer.Email,
+            Source = customer.Source,
+            Status = customer.Status,
+            Notes = customer.Notes,
+            LastContactDate = customer.LastContactDate
+        };
+
+        message = "";
+
+        showForm = true;
+    }
+
+    private void CancelForm()
+    {
+        showForm = false;
+        editingId = null;
+        form = new CustomerLead();
+    }
+
+    private async Task SaveCustomer()
+    {
+
+
+        Console.WriteLine("CUSTOMER SAVE DEBUG");
+        Console.WriteLine($"Editing: {editingId.HasValue}");
+        Console.WriteLine($"Source length: {form.Source?.Length ?? 0}");
+        Console.WriteLine($"Status: {form.Status}");
+        Console.WriteLine($"Notes length: {form.Notes?.Length ?? 0}");
+
+        if (busy)
+            return;
+
+        busy = true;
+
+        message = "";
+
+        try
+        {
+            if (editingId.HasValue)
+            {
+                var updated =
+                    await CustomerManager.UpdateAsync(
+                        editingId.Value, form);
+
+                if (!updated)
+                {
+                    message = "Müşteri bulunamadı.";
+                    return;
+                }
+            }
+            else
+            {
+                await CustomerManager.CreateAsync(form);
+            }
+
+            CancelForm();
+
+            message = "Müşteri kaydedildi.";
+
+            await LoadCustomers();
+        }
+        catch (InvalidOperationException ex)
+        {
+            message = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine(ex);
+            message = "Müşteri kaydedilemedi.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private void RequestDelete(Guid id)
+    {
+        pendingDeleteId = id;
+    }
+
+    private void CancelDelete()
+    {
+        pendingDeleteId = null;
+    }
+
+    private async Task DeleteCustomer(Guid id)
+    {
+        if (busy || pendingDeleteId != id)
+            return;
+
+        busy = true;
+
+        try
+        {
+            var deleted =
+                await CustomerManager.DeleteAsync(id);
+
+            pendingDeleteId = null;
+
+            if (deleted && editingId == id)
+                CancelForm();
+
+            message = deleted
+                ? "Müşteri silindi."
+                : "Müşteri bulunamadı.";
+
+            await LoadCustomers();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine(ex);
+            message = "Müşteri silinemedi.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
 }
-
-}
-
-
 
 <style>
 
@@ -114,6 +425,59 @@ padding:5px 10px;
 border-radius:8px;
 
 }
+
+
+.customer-quota {
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    gap:20px;
+    padding:16px;
+    margin:16px 0;
+    border:1px solid #ddd;
+    border-radius:10px;
+}
+
+.customer-button {
+    background:#6366f1;
+    color:white;
+    padding:10px 18px;
+    border:0;
+    border-radius:8px;
+    margin:8px 0;
+    cursor:pointer;
+}
+
+.customer-button:disabled {
+    opacity:0.5;
+    cursor:not-allowed;
+}
+
+.customer-form {
+    display:flex;
+    flex-direction:column;
+    gap:10px;
+    max-width:600px;
+    padding:20px;
+    margin:20px 0;
+    border:1px solid #ddd;
+    border-radius:12px;
+}
+
+.customer-form input,
+.customer-form select,
+.customer-form textarea {
+    padding:10px;
+    border:1px solid #ccc;
+    border-radius:6px;
+}
+
+.customer-message {
+    padding:12px;
+    border:1px solid #ddd;
+    border-radius:8px;
+}
+
 
 </style>
 

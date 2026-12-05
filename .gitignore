@@ -30,3 +30,18 @@ build-error.txt
 *.bak
 *.bak-*
 *.before-deploy.bak
+
+# Private virtual tour media
+/App_Data/ProtectedMedia/
+/wwwroot/uploads/property-tours/
+/wwwroot/uploads/properties/*/360/
+
+*.bak*
+
+*.backup*
+
+*.db-wal
+
+*.db-shm
+
+*.db-journal

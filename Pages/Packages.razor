@@ -1,0 +1,349 @@
+@page "/packages"
+
+@using REAL_ESTATE_CLEAN.Infrastructure.Auth
+@using REAL_ESTATE_CLEAN.Core.Application.Subscriptions
+@using System.Globalization
+
+@inject CurrentUserService CurrentUser
+@inject PackageService PackageManager
+@inject PropertyQuotaService Quotas
+@inject NavigationManager Nav
+
+<PageTitle>Abonelik Paketleri | Estarelq</PageTitle>
+
+<div class="packages-page">
+
+    <div class="packages-header">
+        <span class="eyebrow">ESTARELQ ABONELİKLERİ</span>
+        <h1>İşinize uygun paketi seçin</h1>
+        <p>Emlak işinizi dijitalleştirin ve büyütün.</p>
+    </div>
+
+    @if (quota is not null)
+    {
+        <div class="usage-panel">
+            <strong>Mevcut paket: @quota.PlanName</strong>
+
+            <span>
+                Yıllık kullanılan ilan: @quota.Used
+            </span>
+
+            <span>
+                Kalan ilan hakkı:
+                @(quota.Remaining?.ToString() ?? "Sınırsız")
+            </span>
+
+            <span>
+                Yenilenme: @quota.PeriodEnd.ToString("dd.MM.yyyy")
+            </span>
+        </div>
+    }
+
+    <div class="packages-grid">
+
+        @foreach (var plan in SubscriptionPlans.All)
+        {
+            <div class="package-card @(plan.Code == "Premium" ? "premium-card" : "")">
+
+                <div class="package-name">@plan.Name</div>
+
+                <div class="package-price">
+                    @plan.MonthlyPrice.ToString("N0", CultureInfo.GetCultureInfo("tr-TR"))
+                    <span>TL / ay</span>
+                </div>
+
+                <div class="package-divider"></div>
+
+                <ul class="package-features">
+                    <li>
+                        ✓ @(plan.PropertyLimit?.ToString() ?? "Sınırsız")
+                        ilan / yıl
+                    </li>
+
+                    <li>
+                        ✓ @(plan.CustomerLimit?.ToString() ?? "Sınırsız")
+                        müşteri
+                    </li>
+
+                    <li>✓ Temel CRM</li>
+                    <li>✓ Mesajlaşma</li>
+
+                    <li class="@FeatureClass(plan.AdvancedCrm)">
+                        @FeatureMark(plan.AdvancedCrm) Gelişmiş CRM
+                    </li>
+
+                    <li class="@FeatureClass(plan.AiMatching)">
+                        @FeatureMark(plan.AiMatching) AI müşteri eşleştirme
+                    </li>
+
+                    <li class="@FeatureClass(plan.SalesAutomation)">
+                        @FeatureMark(plan.SalesAutomation) Satış otomasyonu
+                    </li>
+
+                    <li class="@FeatureClass(plan.VirtualTour)">
+                        @FeatureMark(plan.VirtualTour) 360° sanal tur
+                    </li>
+
+                    <li class="@FeatureClass(plan.AdvancedAi)">
+                        @FeatureMark(plan.AdvancedAi) Gelişmiş yapay zekâ
+                    </li>
+                </ul>
+
+                <button class="package-button"
+                        disabled="@(busy || currentPlan == plan.Code)"
+                        @onclick="() => SelectPlan(plan)">
+
+                    @(currentPlan == plan.Code
+                        ? "Mevcut Paket"
+                        : "Paketi Seç")
+
+                </button>
+
+            </div>
+        }
+
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(message))
+    {
+        <div class="package-message" role="status">
+            @message
+        </div>
+    }
+
+</div>
+
+@code {
+
+    private string? currentPlan;
+    private string message = "";
+    private bool busy;
+    private PropertyQuotaResult? quota;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadCurrentPackage();
+    }
+
+    private async Task LoadCurrentPackage()
+    {
+        if (!CurrentUser.IsAuthenticated ||
+            !CurrentUser.UserId.HasValue)
+            return;
+
+        try
+        {
+            var userId = CurrentUser.UserId.Value;
+
+            var plan = await PackageManager.GetCurrentPlanAsync(userId);
+
+            currentPlan = plan.Code;
+
+            quota = await Quotas.GetQuotaAsync(userId);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine(ex);
+            message = "Paket bilgileri yüklenemedi.";
+        }
+    }
+
+    private async Task SelectPlan(SubscriptionPlan plan)
+    {
+        if (busy)
+            return;
+
+        if (!CurrentUser.IsAuthenticated ||
+            !CurrentUser.UserId.HasValue)
+        {
+            Nav.NavigateTo("/login");
+            return;
+        }
+
+        busy = true;
+        message = "";
+
+        try
+        {
+            if (plan.Code == "Free")
+            {
+                var activated = await PackageManager.ActivateFreeAsync(
+                    CurrentUser.UserId.Value);
+
+                message = activated
+                    ? "Ücretsiz paket etkinleştirildi."
+                    : "Mevcut ücretli aboneliğiniz devam ediyor.";
+
+                await LoadCurrentPackage();
+            }
+            else
+            {
+                message =
+                    $"{plan.Name} paketini seçtiniz. " +
+                    "Ödeme sistemi henüz etkin değil. " +
+                    "Aboneliğiniz değiştirilmedi.";
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine(ex);
+            message = "Paket seçimi sırasında hata oluştu.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private string FeatureClass(bool enabled)
+        => enabled ? "feature-enabled" : "feature-disabled";
+
+    private string FeatureMark(bool enabled)
+        => enabled ? "✓" : "—";
+}
+
+<style>
+
+.packages-page {
+    max-width: 1440px;
+    margin: 0 auto;
+    padding: 40px 24px;
+    color: #172033;
+}
+
+.packages-header {
+    text-align: center;
+    margin-bottom: 38px;
+}
+
+.eyebrow {
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    color: #5b6cff;
+}
+
+.packages-header h1 {
+    font-size: 36px;
+    font-weight: 750;
+    margin: 14px 0;
+}
+
+.packages-header p {
+    color: #64748b;
+}
+
+.packages-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 20px;
+}
+
+.package-card {
+    background: white;
+    border: 1px solid #e2e8f0;
+    border-radius: 18px;
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 8px 30px rgba(15,23,42,.06);
+}
+
+.premium-card {
+    border: 2px solid #5b6cff;
+}
+
+.package-name {
+    font-size: 22px;
+    font-weight: 700;
+}
+
+.package-price {
+    font-size: 32px;
+    font-weight: 800;
+    margin-top: 18px;
+}
+
+.package-price span {
+    font-size: 13px;
+    font-weight: 400;
+    color: #64748b;
+}
+
+.package-divider {
+    height: 1px;
+    background: #e2e8f0;
+    margin: 22px 0;
+}
+
+.package-features {
+    list-style: none;
+    padding: 0;
+    margin: 0 0 24px;
+    flex: 1;
+}
+
+.package-features li {
+    font-size: 14px;
+    line-height: 1.6;
+    padding: 8px 0;
+}
+
+.feature-enabled {
+    color: #15803d;
+}
+
+.feature-disabled {
+    color: #94a3b8;
+}
+
+.package-button {
+    border: 0;
+    border-radius: 10px;
+    padding: 13px;
+    width: 100%;
+    background: #5b6cff;
+    color: white;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.package-button:disabled {
+    opacity: .55;
+    cursor: default;
+}
+
+.usage-panel {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 20px;
+    background: #eef2ff;
+    padding: 20px;
+    border-radius: 12px;
+    margin-bottom: 24px;
+}
+
+.package-message {
+    margin-top: 24px;
+    padding: 18px;
+    background: #eef2ff;
+    border-radius: 12px;
+}
+
+@@media (max-width: 1100px) {
+    .packages-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@@media (max-width: 600px) {
+    .packages-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .packages-header h1 {
+        font-size: 26px;
+    }
+}
+
+</style>

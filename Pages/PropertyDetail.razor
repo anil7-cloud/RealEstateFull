@@ -1,3 +1,4 @@
+@inject REAL_ESTATE_CLEAN.Core.Application.Subscriptions.PropertyMediaAccessService MediaAccess
 @using Microsoft.JSInterop
 @using REAL_ESTATE_CLEAN.Infrastructure.Auth
 @using Microsoft.EntityFrameworkCore
@@ -260,6 +261,26 @@
 
     private string? panorama360Url;
 
+    private async Task<List<PropertyMedia>> LoadVisibleMediaAsync()
+    {
+        var viewerId = CurrentUser.UserId.GetValueOrDefault();
+
+        return await Db.PropertyMedia
+            .AsNoTracking()
+            .Where(x =>
+                x.PropertyId == Id &&
+                Db.Properties.Any(p =>
+                    p.Id == x.PropertyId &&
+                    (
+                        (viewerId > 0 &&
+                         p.AppUserId == viewerId) ||
+                        (p.IsActive && x.IsActive)
+                    )))
+            .OrderBy(x => x.DisplayOrder)
+            .ToListAsync();
+    }
+
+
     private async Task DeleteMedia(int mediaId)
     {
         if (!CurrentUser.IsAuthenticated)
@@ -269,6 +290,19 @@
         }
 
         var userId = CurrentUser.UserId!.Value;
+
+        if (!await MediaAccess.CanManagePropertyAsync(
+                userId, Id) ||
+            !await MediaAccess.CanManageMediaAsync(
+                userId, mediaId) ||
+            !await Db.PropertyMedia.AsNoTracking().AnyAsync(
+                x => x.Id == mediaId &&
+                     x.PropertyId == Id))
+        {
+            errorMessage = "Bu işlem için yetkiniz yok.";
+            return;
+        }
+
 
         var deleted =
             await PropertyService.DeleteMediaByUserId(
@@ -282,10 +316,7 @@
             return;
         }
 
-        media = await Db.PropertyMedia
-            .Where(x => x.PropertyId == Id)
-            .OrderBy(x => x.DisplayOrder)
-            .ToListAsync();
+        media = await LoadVisibleMediaAsync();
 
         panorama360Url = media
             .Where(x => x.MediaType == "Panorama360")
@@ -316,6 +347,19 @@
 
         var userId = CurrentUser.UserId!.Value;
 
+        if (!await MediaAccess.CanManagePropertyAsync(
+                userId, Id) ||
+            !await MediaAccess.CanManageMediaAsync(
+                userId, mediaId) ||
+            !await Db.PropertyMedia.AsNoTracking().AnyAsync(
+                x => x.Id == mediaId &&
+                     x.PropertyId == Id))
+        {
+            errorMessage = "Bu işlem için yetkiniz yok.";
+            return;
+        }
+
+
         var result =
             await PropertyService.SetCoverMediaByUserId(
                 mediaId,
@@ -328,10 +372,7 @@
             return;
         }
 
-        media = await Db.PropertyMedia
-            .Where(x => x.PropertyId == Id)
-            .OrderBy(x => x.DisplayOrder)
-            .ToListAsync();
+        media = await LoadVisibleMediaAsync();
 
         StateHasChanged();
     }
@@ -363,10 +404,24 @@
     loading = true;
     errorMessage = null;
 
+    property = null;
+    media.Clear();
+    similarProperties.Clear();
+    panorama360Url = null;
+    isFavorite = false;
+    showContact = false;
+
 
 
     try
     {
+
+        if (!await MediaAccess.CanViewPropertyAsync(
+                CurrentUser.UserId, Id))
+        {
+            errorMessage = "İlan bulunamadı.";
+            return;
+        }
 
         property = await PropertyService.GetById(Id);
 
@@ -378,6 +433,13 @@
 
         await PropertyService.IncrementViewCount(Id);
 
+        if (!await MediaAccess.CanViewPropertyAsync(
+                CurrentUser.UserId, Id))
+        {
+            errorMessage = "İlan bulunamadı.";
+            return;
+        }
+
         property = await PropertyService.GetById(Id);
 
         if (property is null)
@@ -386,10 +448,7 @@
             return;
         }
 
-        media = await Db.PropertyMedia
-            .Where(x => x.PropertyId == Id)
-            .OrderBy(x => x.DisplayOrder)
-            .ToListAsync();
+        media = await LoadVisibleMediaAsync();
 
         panorama360Url = media
             .Where(x => x.MediaType == "Panorama360")
@@ -490,7 +549,7 @@
                 mesajlaşma bölümünü kullanabilirsiniz.
             </p>
 
-            <button @onclick='() => Nav.NavigateTo("/chat")'>
+            <button @onclick='() => Nav.NavigateTo($"/chat/{Id}")'>
                 💬 Mesajlaşmaya Git
             </button>
         </div>

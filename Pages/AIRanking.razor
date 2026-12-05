@@ -1,40 +1,106 @@
-@attribute [Authorize]
+@using REAL_ESTATE_CLEAN.Infrastructure.Auth
 @page "/ai-ranking"
-@inject HttpClient Http
+@using Microsoft.EntityFrameworkCore
+@using REAL_ESTATE_CLEAN.Core.Persistence
+@using REAL_ESTATE_CLEAN.Core.Application.Subscriptions
+@inject AppDbContext Db
+@inject CurrentUserService CurrentUser
+@inject FeatureAccessService Features
 
-<h1>🤖 AI Property Ranking</h1>
+<h1>AI Emlak Eşleştirme Sıralaması</h1>
 
-@if (items == null)
+@if (loading)
 {
-    <p>Loading...</p>
+    <p>Yükleniyor...</p>
+}
+else if (!string.IsNullOrEmpty(message))
+{
+    <p role="status">@message</p>
+}
+else if (items.Count == 0)
+{
+    <p>Henüz müşteri eşleşmesi bulunmuyor.</p>
 }
 else
 {
-    @foreach (var i in items)
-    {
-        <div style="border:1px solid #ccc;padding:10px;margin:5px;">
-            <b>@i.property.title</b>  
-            <p>Score: @i.score</p>
-        </div>
-    }
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Emlak</th>
+                <th>Müşteri</th>
+                <th>Eşleşme puanı</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var item in items)
+            {
+                <tr>
+                    <td>@item.Title</td>
+                    <td>@item.Name</td>
+                    <td>@item.Score.ToString("0.##")</td>
+                </tr>
+            }
+        </tbody>
+    </table>
 }
 
 @code {
-    List<Item>? items;
+    private bool loading = true;
+    private string message = "";
+    private List<RankingItem> items = new();
 
     protected override async Task OnInitializedAsync()
     {
-        items = await Http.GetFromJsonAsync<List<Item>>("/ai/rank");
+        try
+        {
+            if (!CurrentUser.IsAuthenticated ||
+                CurrentUser.UserId is not int userId ||
+                userId <= 0)
+            {
+                message = "Lütfen giriş yapınız.";
+                return;
+            }
+
+            if (!await Features.CanAccessAsync(
+                userId, PackageFeature.AiMatching))
+            {
+                message = "Bu özellik Medium ve Premium paketlere özeldir.";
+                return;
+            }
+
+            var matches = await (
+                from m in Db.Set<PropertyCustomerMatch>().AsNoTracking()
+                join p in Db.Properties on m.PropertyId equals p.Id
+                join l in Db.Leads on m.LeadId equals l.Id
+                where p.AppUserId == userId
+                    && l.AppUserId == userId
+                    && p.IsActive
+                select new RankingItem
+                {
+                    Title = p.Title,
+                    Name = l.Name,
+                    Score = m.MatchScore
+                }
+            ).ToListAsync();
+
+            items = matches
+                .OrderByDescending(x => x.Score)
+                .ToList();
+        }
+        catch
+        {
+            message = "Eşleşmeler yüklenemedi.";
+        }
+        finally
+        {
+            loading = false;
+        }
     }
 
-    public class Item
+    private class RankingItem
     {
-        public Property property { get; set; } = new();
-        public int score { get; set; }
-
-        public class Property
-        {
-            public string title { get; set; } = "";
-        }
+        public string Title { get; set; } = "";
+        public string Name { get; set; } = "";
+        public decimal Score { get; set; }
     }
 }

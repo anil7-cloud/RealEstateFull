@@ -1,0 +1,169 @@
+using Microsoft.EntityFrameworkCore;
+using REAL_ESTATE_CLEAN.Core.Persistence;
+
+namespace REAL_ESTATE_CLEAN.Core.Application.Subscriptions;
+
+public sealed class PaymentFulfillmentService
+{
+    private readonly AppDbContext _db;
+    private readonly IPaymentVerifier _verifier;
+
+    public PaymentFulfillmentService(
+        AppDbContext db,
+        IPaymentVerifier verifier)
+    {
+        _db = db;
+        _verifier = verifier;
+    }
+
+    public async Task<bool> FulfillAsync(
+        string orderNumber,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(orderNumber) ||
+            orderNumber.Length > 64)
+            return false;
+
+        var verification = await _verifier.VerifyAsync(
+            orderNumber,
+            cancellationToken);
+
+        if (verification is null ||
+            !verification.IsVerified)
+            return false;
+
+        if (verification.OrderNumber != orderNumber ||
+            string.IsNullOrWhiteSpace(verification.Provider) ||
+            verification.Provider.Length > 32 ||
+            string.IsNullOrWhiteSpace(
+                verification.ProviderTransactionId) ||
+            verification.ProviderTransactionId.Length > 128)
+            return false;
+
+        try
+        {
+            await using var transaction =
+                await _db.Database.BeginTransactionAsync(
+                    cancellationToken);
+
+            var order = await _db.PaymentOrders
+                .FirstOrDefaultAsync(
+                    x => x.OrderNumber == orderNumber,
+                    cancellationToken);
+
+            if (order is null)
+                return false;
+
+            if (verification.AmountMinor != order.AmountMinor ||
+                verification.Currency != order.Currency ||
+                order.Currency != "TRY")
+                return false;
+
+            if (order.Status == "Fulfilled")
+            {
+                return order.Provider == verification.Provider &&
+                    order.ProviderTransactionId ==
+                        verification.ProviderTransactionId &&
+                    order.SubscriptionId.HasValue;
+            }
+
+            if (order.Status != "Pending" ||
+                order.OrderType != "Subscription" ||
+                order.Quantity != 1 ||
+                order.AmountMinor <= 0)
+                return false;
+
+            var now = DateTime.UtcNow;
+
+            if (verification.PaidAtUtc.Kind != DateTimeKind.Utc ||
+                verification.PaidAtUtc < order.CreatedAt ||
+                verification.PaidAtUtc > order.ExpiresAt ||
+                verification.PaidAtUtc > now)
+                return false;
+
+            var duplicate = await _db.PaymentOrders.AnyAsync(
+                x => x.Id != order.Id &&
+                     x.Provider == verification.Provider &&
+                     x.ProviderTransactionId ==
+                         verification.ProviderTransactionId,
+                cancellationToken);
+
+            if (duplicate)
+                return false;
+
+            var plan = SubscriptionPlans.Find(order.PlanCode);
+
+            if (plan is null || plan.MonthlyPrice <= 0)
+                return false;
+
+            if (!await _db.Users.AnyAsync(
+                    x => x.Id == order.UserId,
+                    cancellationToken))
+                return false;
+
+            var activeSubscriptions = await _db.Subscriptions
+                .Where(x => x.UserId == order.UserId &&
+                            x.IsActive)
+                .ToListAsync(cancellationToken);
+
+            var validPaidSubscriptions = activeSubscriptions
+                .Where(x => x.EndDate > now &&
+                            x.PlanName != "Free")
+                .ToList();
+
+            // Preserve existing paid membership.
+            // Cross-plan changes require a separate policy.
+            if (validPaidSubscriptions.Any(
+                    x => x.PlanName != plan.Code))
+                return false;
+
+            var startDate = now;
+
+            foreach (var existing in validPaidSubscriptions)
+            {
+                if (existing.EndDate > startDate)
+                    startDate = existing.EndDate;
+            }
+
+            var endDate = startDate.AddMonths(1);
+
+            foreach (var existing in activeSubscriptions)
+                existing.IsActive = false;
+
+            var subscription = new Subscription
+            {
+                UserId = order.UserId,
+                PlanName = plan.Code,
+                Price = order.AmountMinor / 100m,
+                StartDate = now,
+                EndDate = endDate,
+                IsActive = true,
+                CreatedAt = now
+            };
+
+            _db.Subscriptions.Add(subscription);
+
+            await _db.SaveChangesAsync(cancellationToken);
+
+            order.Provider = verification.Provider;
+            order.ProviderTransactionId =
+                verification.ProviderTransactionId;
+
+            order.SubscriptionId = subscription.Id;
+            order.PaidAt = verification.PaidAtUtc;
+            order.FulfilledAt = now;
+            order.Status = "Fulfilled";
+
+            await _db.SaveChangesAsync(cancellationToken);
+
+            await transaction.CommitAsync(cancellationToken);
+
+            return true;
+        }
+        catch
+        {
+            _db.ChangeTracker.Clear();
+            throw;
+        }
+    }
+}

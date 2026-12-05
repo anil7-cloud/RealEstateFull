@@ -1,11 +1,68 @@
+@using REAL_ESTATE_CLEAN.Core.Application.Services
+@inject ChatService ChatService
+@using Microsoft.EntityFrameworkCore
+@using REAL_ESTATE_CLEAN.Core.Persistence
+@inject AppDbContext Db
 @page "/chat"
+@page "/chat/{PropertyId:int}"
 @implements IAsyncDisposable
 @using Microsoft.AspNetCore.SignalR.Client
 @inject NavigationManager Navigation
+@inject REAL_ESTATE_CLEAN.Infrastructure.Auth.CurrentUserService CurrentUser
 
 <h3>💬 Chat</h3>
 
-<input @bind="message" placeholder="Mesaj yaz..." />
+<div style="margin:15px 0">
+    <label>Mesaj göndermek istediğiniz ilan numarası:</label>
+    <input type="number"
+           min="1"
+           @bind="SelectedPropertyId"
+           style="width:100px;margin:0 10px;padding:8px" />
+    <button @onclick="OpenSelectedPropertyChat">
+        İlanı Seç
+    </button>
+</div>
+<p style="font-size:13px">
+    İlan: @PropertyId |
+    Alıcı: @ReceiverId |
+    Bağlantı: @(hubConnection?.State.ToString() ?? "Başlatılmadı") |
+    Oturum: @CurrentUser.IsAuthenticated |
+    Token: @(!string.IsNullOrWhiteSpace(CurrentUser.AccessToken))
+</p>
+@if (!string.IsNullOrEmpty(chatError))
+{
+    <p role="alert" style="color:#b91c1c">@chatError</p>
+}
+
+@if (IsPropertyOwner)
+{
+    <div style="margin:15px 0">
+        <label>Gelen konuşmalar:</label>
+        <select @bind="SelectedBuyerId"
+                style="margin:0 10px;padding:8px">
+            <option value="0">Alıcı seçin</option>
+            @foreach (var buyerId in BuyerIds)
+            {
+                <option value="@buyerId">Kullanıcı @buyerId</option>
+            }
+        </select>
+        <button @onclick="OpenBuyerConversation">Konuşmayı Aç</button>
+    </div>
+}
+
+<input @bind="message" @bind:event="oninput" placeholder="Mesaj yaz..." />
+<p style="font-size:13px">
+    Mesaj uzunluğu: @message.Length |
+    Gönderilebilir: @CanSend |
+    Kullanıcı ID: @CurrentUser.UserId
+</p>
+@if (PropertyId is null || PropertyId <= 0)
+{
+    <p style="color:#b91c1c">
+        Mesaj göndermek için önce bir ilan seçmelisiniz.
+    </p>
+    <a href="/properties">İlanları görüntüle</a>
+}
 <button @onclick="Send" disabled="@(!CanSend)">Gönder</button>
 
 <ul>
@@ -16,20 +73,184 @@
 </ul>
 
 @code {
+    private int SelectedPropertyId = 1;
+
+    private async Task OpenSelectedPropertyChat()
+    {
+        chatError = null;
+        if (SelectedPropertyId <= 0)
+            return;
+
+        PropertyId = SelectedPropertyId;
+
+        ReceiverId = await Db.Properties
+            .AsNoTracking()
+            .Where(p => p.Id == SelectedPropertyId)
+            .Select(p => p.AppUserId)
+            .FirstOrDefaultAsync();
+
+        messages.Clear();
+
+        if (CurrentUser.UserId is not null && ReceiverId > 0)
+        {
+            var history = ChatService.GetConversation(
+                CurrentUser.UserId.Value,
+                ReceiverId);
+
+            foreach (var item in history)
+            {
+                messages.Add(
+                    $"Kullanıcı {item.SenderId}: {item.Message}");
+            }
+        }
+
+        if (ReceiverId <= 0)
+            chatError = "İlan bulunamadı.";
+        else if (CurrentUser.UserId == ReceiverId)
+            chatError = "Kendi ilanınıza mesaj gönderemezsiniz.";
+        else
+            chatError = null;
+    }
+
+    private bool IsPropertyOwner =>
+        CurrentUser.UserId is not null &&
+        ReceiverId > 0 &&
+        CurrentUser.UserId.Value == ReceiverId;
+
+    private int SelectedBuyerId;
+    private int ActiveBuyerId;
+    private List<int> BuyerIds = new();
+
+    private void LoadBuyers()
+    {
+        BuyerIds.Clear();
+
+        if (!IsPropertyOwner || CurrentUser.UserId is null)
+            return;
+
+        var sellerId = CurrentUser.UserId.Value;
+
+        BuyerIds = ChatService.GetUserChats(sellerId)
+            .Where(x => x.ReceiverId == sellerId)
+            .Select(x => x.SenderId)
+            .Where(id => id != sellerId)
+            .Distinct()
+            .OrderBy(id => id)
+            .ToList();
+    }
+
+    private void OpenBuyerConversation()
+    {
+        chatError = null;
+        messages.Clear();
+        ActiveBuyerId = 0;
+
+        if (!BuyerIds.Contains(SelectedBuyerId) ||
+            CurrentUser.UserId is null)
+        {
+            chatError = "Geçerli bir alıcı seçin.";
+            return;
+        }
+
+        ActiveBuyerId = SelectedBuyerId;
+
+        var history = ChatService.GetConversation(
+            CurrentUser.UserId.Value,
+            ActiveBuyerId);
+
+        foreach (var item in history)
+            messages.Add($"Kullanıcı {item.SenderId}: {item.Message}");
+    }
+
     private string message = string.Empty;
+    private string? chatError;
     private readonly List<string> messages = new();
     private HubConnection? hubConnection;
 
-    private const int ReceiverId = 2;
+    [Parameter]
+    public int? PropertyId { get; set; }
+
+    private int ReceiverId;
+
+    private async Task LoadReceiverAsync()
+    {
+        ReceiverId = 0;
+
+        var uri = new Uri(Navigation.Uri);
+        var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(uri.Query);
+
+        if (query.TryGetValue("propertyId", out var value)
+            && int.TryParse(value.ToString(), out var id)
+            && id > 0)
+        {
+            PropertyId = id;
+        }
+        var path = uri.AbsolutePath.TrimEnd('/');
+        var parts = path.Split('/');
+
+        if (parts.Length == 3
+            && parts[1].Equals("chat", StringComparison.OrdinalIgnoreCase)
+            && int.TryParse(parts[2], out var routeId)
+            && routeId > 0)
+        {
+            PropertyId = routeId;
+        }
+
+
+        if (PropertyId is null || PropertyId <= 0)
+            return;
+
+        ReceiverId = await Db.Properties
+            .AsNoTracking()
+            .Where(p => p.Id == PropertyId.Value)
+            .Select(p => p.AppUserId)
+            .FirstOrDefaultAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await LoadReceiverAsync();
+
+        messages.Clear();
+
+        if (!CurrentUser.IsAuthenticated ||
+            CurrentUser.UserId is null ||
+            ReceiverId <= 0)
+            return;
+
+        LoadBuyers();
+
+        if (IsPropertyOwner)
+            return;
+
+        var history = ChatService.GetConversation(
+            CurrentUser.UserId.Value,
+            ReceiverId);
+
+        foreach (var item in history)
+        {
+            messages.Add(
+                $"Kullanıcı {item.SenderId}: {item.Message}");
+        }
+    }
 
     private bool CanSend =>
+        ReceiverId > 0 &&
+        PropertyId > 0 &&
+        (!IsPropertyOwner || ActiveBuyerId > 0) &&
         hubConnection?.State == HubConnectionState.Connected &&
         !string.IsNullOrWhiteSpace(message);
 
     protected override async Task OnInitializedAsync()
     {
         hubConnection = new HubConnectionBuilder()
-            .WithUrl(Navigation.ToAbsoluteUri("/chathub"))
+            .WithUrl(
+                Navigation.ToAbsoluteUri("/chathub"),
+                options =>
+                {
+                    options.AccessTokenProvider =
+                        () => Task.FromResult(CurrentUser.AccessToken);
+                })
             .WithAutomaticReconnect()
             .Build();
 
@@ -39,12 +260,48 @@
             {
                 await InvokeAsync(() =>
                 {
-                    messages.Add($"Kullanıcı {senderId}: {receivedMessage}");
+                    if (CurrentUser.UserId is null)
+                        return;
+
+                    var myId = CurrentUser.UserId.Value;
+
+                    if (IsPropertyOwner)
+                    {
+                        LoadBuyers();
+
+                        if (ActiveBuyerId == senderId ||
+                            (senderId == myId && ActiveBuyerId > 0))
+                        {
+                            messages.Add(
+                                $"Kullanıcı {senderId}: {receivedMessage}");
+                        }
+                    }
+                    else if (senderId == myId || senderId == ReceiverId)
+                    {
+                        messages.Add(
+                            $"Kullanıcı {senderId}: {receivedMessage}");
+                    }
+
                     StateHasChanged();
                 });
             });
 
-        await hubConnection.StartAsync();
+        try
+        {
+            if (!CurrentUser.IsAuthenticated ||
+                string.IsNullOrWhiteSpace(CurrentUser.AccessToken))
+            {
+                chatError = "Mesajlaşmak için giriş yapmalısınız.";
+                return;
+            }
+
+            await hubConnection.StartAsync();
+            chatError = null;
+        }
+        catch (Exception)
+        {
+            chatError = "Mesajlaşma bağlantısı kurulamadı. Lütfen tekrar giriş yapın.";
+        }
     }
 
     private async Task Send()
@@ -52,12 +309,32 @@
         if (!CanSend || hubConnection is null)
             return;
 
-        await hubConnection.SendAsync(
-            "SendMessage",
-            ReceiverId,
-            message.Trim());
+        try
+        {
+            chatError = null;
 
-        message = string.Empty;
+            if (IsPropertyOwner)
+            {
+                await hubConnection.InvokeAsync(
+                    "ReplyToBuyer",
+                    PropertyId!.Value,
+                    ActiveBuyerId,
+                    message.Trim());
+            }
+            else
+            {
+                await hubConnection.InvokeAsync(
+                    "SendMessage",
+                    PropertyId!.Value,
+                    message.Trim());
+            }
+
+            message = string.Empty;
+        }
+        catch (Exception)
+        {
+            chatError = "Mesaj gönderilemedi. Bağlantınızı kontrol edip tekrar deneyin.";
+        }
     }
 
     public async ValueTask DisposeAsync()

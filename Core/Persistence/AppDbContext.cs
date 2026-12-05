@@ -163,6 +163,12 @@ public class AppDbContext : DbContext
     public DbSet<PropertyReport> PropertyReports { get; set; } = null!;
 
     public DbSet<Payment> Payments { get; set; } = null!;
+
+    public DbSet<PaymentOrder> PaymentOrders { get; set; } = null!;
+
+    public DbSet<PaymentCheckoutSession> PaymentCheckoutSessions
+        { get; set; } = null!;
+
     public DbSet<Agent> Agents { get; set; } = null!;
     public DbSet<Campaign> Campaigns { get; set; } = null!;
     public DbSet<Company> Companies { get; set; } = null!;
@@ -175,6 +181,10 @@ public class AppDbContext : DbContext
     public DbSet<PropertyAlert> PropertyAlerts { get; set; } = null!;
 
     public DbSet<Subscription> Subscriptions { get; set; } = null!;
+
+    public DbSet<PropertyPublicationUsage> PropertyPublicationUsages
+        { get; set; } = null!;
+
 
     public DbSet<AuditLog> AuditLogs { get; set; } = null!;
 
@@ -411,5 +421,28 @@ public class AppDbContext : DbContext
     public DbSet<PropertyCustomerMatch> PropertyCustomerMatches => Set<PropertyCustomerMatch>();
 
     public DbSet<PropertyCustomerMatchHistory> PropertyCustomerMatchHistories => Set<PropertyCustomerMatchHistory>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+
+        modelBuilder.Entity<PaymentCheckoutSession>()
+            .HasIndex(x => x.UserId,
+                "IX_PaymentCheckoutSessions_ActiveUser")
+            .IsUnique()
+            .HasFilter("Status IN ('Initializing', 'Ready', 'ReviewRequired')");
+
+        modelBuilder.Entity<PaymentCheckoutSession>()
+            .HasOne<PaymentOrder>()
+            .WithMany()
+            .HasForeignKey(x => x.PaymentOrderId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<PaymentCheckoutSession>()
+            .HasOne<AppUser>()
+            .WithMany()
+            .HasForeignKey(x => x.UserId)
+            .OnDelete(DeleteBehavior.Restrict);
+    }
 }
 

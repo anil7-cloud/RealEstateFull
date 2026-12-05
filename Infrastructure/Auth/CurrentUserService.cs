@@ -5,6 +5,7 @@ namespace REAL_ESTATE_CLEAN.Infrastructure.Auth;
 public class CurrentUserService
 {
     public int? UserId { get; private set; }
+    public string? AccessToken { get; private set; }
 
     public string? Email { get; private set; }
 
@@ -23,8 +24,14 @@ public class CurrentUserService
         Role = role;
     }
 
+    public void SetAccessToken(string token)
+    {
+        AccessToken = token;
+    }
+
     public void Clear()
     {
+        AccessToken = null;
         UserId = null;
         Email = null;
         Role = null;

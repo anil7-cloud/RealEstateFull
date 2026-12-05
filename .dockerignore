@@ -24,3 +24,15 @@ Backup/
 *.bak
 *.log
 build-error.txt
+
+**/*.bak*
+
+**/*.backup*
+
+**/*.log
+
+App_Data/ProtectedMedia/
+
+wwwroot/uploads/property-tours/
+
+wwwroot/uploads/properties/*/360/

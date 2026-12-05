@@ -324,7 +324,7 @@ else
 
     private void OpenChat(int propertyId)
     {
-        Nav.NavigateTo("/chat");
+        Nav.NavigateTo($"/chat?propertyId={propertyId}");
     }
 
     private async Task RemoveFavorite(int propertyId)

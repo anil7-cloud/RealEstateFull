@@ -14,15 +14,15 @@ namespace REAL_ESTATE_CLEAN.Services.Ai
         public async Task<PropertyVirtualTourViewerDto?>
             GetViewerAsync(
                 Guid tourId,
-                CancellationToken cancellationToken = default)
+                CancellationToken cancellationToken = default,
+            bool allowInactive = false)
         {
             var tour =
                 await _repository.GetByIdAsync(
                     tourId,
                     cancellationToken);
 
-            if (tour == null ||
-                !tour.IsActive)
+            if (tour == null || (!tour.IsActive && !allowInactive))
             {
                 return null;
             }

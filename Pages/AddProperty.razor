@@ -1,3 +1,6 @@
+@using REAL_ESTATE_CLEAN.Infrastructure.Storage
+@inject Microsoft.AspNetCore.Hosting.IWebHostEnvironment PanoramaEnvironment
+
 @using REAL_ESTATE_CLEAN.Infrastructure.Auth
 @inject CurrentUserService CurrentUser
 @using Microsoft.AspNetCore.Components.Forms
@@ -7,6 +10,9 @@
 @using Microsoft.EntityFrameworkCore
 
 @inject AppDbContext Db
+@using REAL_ESTATE_CLEAN.Core.Application.Subscriptions
+@inject PropertyPublicationService PublicationService
+@inject PackageService Packages
 @inject NavigationManager Nav
 
 <h3>🏠 Yeni İlan Ekle</h3>
@@ -101,6 +107,19 @@
 
     private async Task SaveProperty()
     {
+        if (isSaving)
+            return;
+
+        if (!CurrentUser.IsAuthenticated ||
+            !CurrentUser.UserId.HasValue)
+        {
+            error = "İlan eklemek için giriş yapmalısınız.";
+            return;
+        }
+
+        string? createdPanoramaPath = null;
+        bool publicationCompleted = false;
+
         error = "";
         success = "";
 
@@ -132,6 +151,16 @@
         {
             isSaving = true;
 
+            var userId = CurrentUser.UserId!.Value;
+            var plan = await Packages.GetCurrentPlanAsync(userId);
+
+            if (panoramaFile is not null && !plan.VirtualTour)
+            {
+                error = "360° görsel için Premium paket gereklidir.";
+                return;
+            }
+
+
             var property = new Property
             {
                 Title = title.Trim(),
@@ -149,8 +178,11 @@
              * Önce ilanı kaydediyoruz.
              * Böylece EF Core gerçek Property.Id değerini oluşturuyor.
              */
-            Db.Properties.Add(property);
-            await Db.SaveChangesAsync();
+            await PublicationService.PublishAsync(
+                property,
+                userId,
+                async savedProperty =>
+                {
 
             Console.WriteLine(
                 $"PROPERTY CREATED: Id={property.Id}, Title={property.Title}");
@@ -163,8 +195,8 @@
             {
                 if (panoramaFile.Size > 50 * 1024 * 1024)
                 {
-                    error = "360° görsel 50 MB'dan büyük olamaz.";
-                    return;
+                    throw new InvalidOperationException(
+                        "360° görsel 50 MB'dan büyük olamaz.");
                 }
 
                 var extension =
@@ -176,13 +208,13 @@
                     extension != ".png" &&
                     extension != ".webp")
                 {
-                    error = "Geçersiz 360° görsel formatı.";
-                    return;
+                    throw new InvalidOperationException(
+                        "Geçersiz 360° görsel formatı.");
                 }
 
                 var panoramaFolder = Path.Combine(
-                    Environment.CurrentDirectory,
-                    "wwwroot",
+                    ProtectedMediaStorage.GetRoot(
+                        PanoramaEnvironment),
                     "uploads",
                     "properties",
                     property.Id.ToString(),
@@ -197,6 +229,8 @@
                     Path.Combine(
                         panoramaFolder,
                         panoramaFileName);
+
+                createdPanoramaPath = panoramaPath;
 
                 await using var panoramaStream =
                     new FileStream(
@@ -224,11 +258,13 @@
 
                 Db.PropertyMedia.Add(panoramaMedia);
 
-                await Db.SaveChangesAsync();
-
                 Console.WriteLine(
                     $"PANORAMA360 SAVED: PropertyId={property.Id}, Url={panoramaUrl}");
             }
+
+            });
+
+            publicationCompleted = true;
 
             success =
                 $"İlan başarıyla kaydedildi. İlan ID: {property.Id}";
@@ -242,6 +278,20 @@
         }
         catch (Exception ex)
         {
+            if (!publicationCompleted &&
+                createdPanoramaPath is not null)
+            {
+                try
+                {
+                    if (File.Exists(createdPanoramaPath))
+                        File.Delete(createdPanoramaPath);
+                }
+                catch (Exception cleanupError)
+                {
+                    Console.WriteLine(cleanupError);
+                }
+            }
+
             error =
                 "İlan kaydedilirken hata oluştu: " +
                 ex.Message;

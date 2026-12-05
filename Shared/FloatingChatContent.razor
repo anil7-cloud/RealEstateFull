@@ -1,0 +1,561 @@
+@using REAL_ESTATE_CLEAN.Core.Application.Services
+@inject ChatService ChatService
+@using Microsoft.EntityFrameworkCore
+@using REAL_ESTATE_CLEAN.Core.Persistence
+@inject AppDbContext Db
+@implements IAsyncDisposable
+@using Microsoft.AspNetCore.SignalR.Client
+@inject NavigationManager Navigation
+@inject REAL_ESTATE_CLEAN.Infrastructure.Auth.CurrentUserService CurrentUser
+
+<h4>Konuşmalarım</h4>
+
+@if (CurrentUser.IsAuthenticated && CurrentUser.UserId.HasValue)
+{
+    <div class="chat-conversation-list">
+        @foreach (var conversation in ConversationUsers)
+        {
+            <button type="button"
+                    class="chat-conversation-item"
+                    @onclick="() => OpenConversation(conversation)">
+                👤 @GetConversationUserName(conversation)
+            </button>
+        }
+    </div>
+}
+
+
+@if (!string.IsNullOrEmpty(chatError))
+{
+    <p role="alert" style="color:#b91c1c">@chatError</p>
+}
+
+<div class="chat-widget-conversation">
+    <div class="chat-widget-messages">
+        @foreach (var item in messages)
+        {
+            var ownMessage = CurrentUser.UserId.HasValue &&
+                item.StartsWith($"Kullanıcı {CurrentUser.UserId.Value}: ");
+
+            <div class="chat-widget-message @(ownMessage ? "mine" : "theirs")">
+                @{
+                    var separatorIndex = item.LastIndexOf("  ·  ");
+                    var messageText = separatorIndex >= 0
+                        ? item[..separatorIndex]
+                        : item;
+                    var messageTime = separatorIndex >= 0
+                        ? item[(separatorIndex + 5)..]
+                        : string.Empty;
+                }
+                <div class="chat-message-text">
+                    @(messageText.StartsWith("Kullanıcı ") && messageText.Contains(": ")
+                        ? messageText[(messageText.IndexOf(": ") + 2)..]
+                        : messageText)
+                </div>
+                @if (!string.IsNullOrWhiteSpace(messageTime))
+                {
+                    <div class="chat-message-time">@messageTime</div>
+                }
+            </div>
+        }
+    </div>
+
+
+
+
+
+    <div class="chat-widget-compose">
+        <input @bind="message"
+               @bind:event="oninput"
+               placeholder="Mesaj yaz..." />
+        <button type="button"
+                @onclick="Send"
+                disabled="@(!CanSend)">
+            Gönder
+        </button>
+    </div>
+</div>
+
+<style>
+.chat-widget-conversation {
+    display: flex;
+    flex-direction: column;
+    min-height: 220px;
+    height: 290px;
+}
+
+.chat-widget-messages {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 8px 2px;
+}
+
+.chat-widget-message {
+    width: fit-content;
+    max-width: 85%;
+    padding: 9px 12px;
+    margin: 7px 0;
+    border-radius: 12px;
+    overflow-wrap: anywhere;
+    font-size: 14px;
+}
+
+.chat-widget-message.mine {
+    background: #dbeafe;
+    margin-left: auto;
+}
+
+.chat-widget-message.theirs {
+    background: #f1f5f9;
+    margin-right: auto;
+}
+
+.chat-widget-compose {
+    display: flex;
+    gap: 7px;
+    padding-top: 10px;
+    border-top: 1px solid #e5e7eb;
+}
+
+.chat-widget-compose input {
+    flex: 1;
+    min-width: 0;
+    padding: 9px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+}
+
+.chat-widget-compose button {
+    padding: 9px 12px;
+    border: none;
+    border-radius: 8px;
+    background: #2563eb;
+    color: white;
+    cursor: pointer;
+}
+
+.chat-widget-compose button:disabled {
+    opacity: .5;
+    cursor: not-allowed;
+}
+
+.chat-widget-hint {
+    font-size: 12px;
+    color: #b91c1c;
+}
+
+.chat-message-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.chat-message-time {
+    font-size: 11px;
+    color: #64748b;
+    text-align: right;
+    margin-top: 5px;
+}
+
+</style>
+
+@code {
+    [Parameter]
+    public EventCallback OnUnreadChanged { get; set; }
+
+
+    private string GetConversationUserName(int userId)
+    {
+        var user = Db.Users
+            .AsNoTracking()
+            .Where(u => u.Id == userId)
+            .Select(u => new { u.FirstName, u.LastName })
+            .FirstOrDefault();
+
+        if (user is null)
+            return $"Kullanıcı {userId}";
+
+        var fullName = $"{user.FirstName} {user.LastName}".Trim();
+
+        return string.IsNullOrWhiteSpace(fullName)
+            ? $"Kullanıcı {userId}"
+            : fullName;
+    }
+
+    private List<int> ConversationUsers = new();
+
+    private void LoadConversations()
+    {
+        ConversationUsers.Clear();
+
+        if (CurrentUser.UserId is null)
+            return;
+
+        var myId = CurrentUser.UserId.Value;
+
+        ConversationUsers = ChatService.GetUserChats(myId)
+            .Select(x => x.SenderId == myId
+                ? x.ReceiverId
+                : x.SenderId)
+            .Where(id => id > 0 && id != myId)
+            .Distinct()
+            .ToList();
+    }
+
+    private int ActiveConversationUserId;
+
+    private async Task OpenConversation(int userId)
+    {
+        if (CurrentUser.UserId is null ||
+            !ConversationUsers.Contains(userId))
+            return;
+
+        var myId = CurrentUser.UserId.Value;
+
+        chatError = null;
+        messages.Clear();
+
+        ActiveConversationUserId = userId;
+        PropertyId = null;
+        ReceiverId = 0;
+
+        var history = ChatService.GetConversation(myId, userId);
+
+        foreach (var item in history)
+            messages.Add(FormatChatMessage(item));
+
+        await ChatService.MarkConversationAsReadAsync(
+            myId, userId);
+
+        await OnUnreadChanged.InvokeAsync();
+    }
+
+    private int SelectedPropertyId = 1;
+
+    private async Task OpenSelectedPropertyChat()
+    {
+        chatError = null;
+        if (SelectedPropertyId <= 0)
+            return;
+
+        PropertyId = SelectedPropertyId;
+
+        ReceiverId = await Db.Properties
+            .AsNoTracking()
+            .Where(p => p.Id == SelectedPropertyId)
+            .Select(p => p.AppUserId)
+            .FirstOrDefaultAsync();
+
+        messages.Clear();
+
+        if (CurrentUser.UserId is not null && ReceiverId > 0)
+        {
+            var history = ChatService.GetConversation(
+                CurrentUser.UserId.Value,
+                ReceiverId);
+
+            foreach (var item in history)
+            {
+                messages.Add(FormatChatMessage(item));
+            }
+        }
+
+        if (ReceiverId <= 0)
+            chatError = "İlan bulunamadı.";
+        else if (CurrentUser.UserId == ReceiverId)
+            chatError = "Kendi ilanınıza mesaj gönderemezsiniz.";
+        else
+            chatError = null;
+    }
+
+    private bool IsPropertyOwner =>
+        CurrentUser.UserId is not null &&
+        ReceiverId > 0 &&
+        CurrentUser.UserId.Value == ReceiverId;
+
+    private string message = string.Empty;
+    private string? chatError;
+    private static string FormatChatMessage(ChatMessage item)
+    {
+        var utc = item.CreatedAt.Kind == DateTimeKind.Utc
+            ? item.CreatedAt
+            : DateTime.SpecifyKind(item.CreatedAt, DateTimeKind.Utc);
+
+        var turkeyTime = TimeZoneInfo.ConvertTimeBySystemTimeZoneId(
+            utc, "Europe/Istanbul");
+
+        return $"Kullanıcı {item.SenderId}: {item.Message}  ·  {turkeyTime:HH:mm}";
+    }
+
+    private readonly List<string> messages = new();
+    private HubConnection? hubConnection;
+    private bool connectionStarting;
+    private bool chatDisposed;
+    private DateTime nextConnectionAttempt = DateTime.MinValue;
+    private readonly CancellationTokenSource chatLifetime = new();
+
+    [Parameter]
+    public int? PropertyId { get; set; }
+
+    private int ReceiverId;
+
+    private async Task LoadReceiverAsync()
+    {
+        ReceiverId = 0;
+
+        var uri = new Uri(Navigation.Uri);
+        var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(uri.Query);
+
+        if (query.TryGetValue("propertyId", out var value)
+            && int.TryParse(value.ToString(), out var id)
+            && id > 0)
+        {
+            PropertyId = id;
+        }
+        var path = uri.AbsolutePath.TrimEnd('/');
+        var parts = path.Split('/');
+
+        if (parts.Length == 3
+            && parts[1].Equals("chat", StringComparison.OrdinalIgnoreCase)
+            && int.TryParse(parts[2], out var routeId)
+            && routeId > 0)
+        {
+            PropertyId = routeId;
+        }
+
+
+        if (PropertyId is null || PropertyId <= 0)
+            return;
+
+        ReceiverId = await Db.Properties
+            .AsNoTracking()
+            .Where(p => p.Id == PropertyId.Value)
+            .Select(p => p.AppUserId)
+            .FirstOrDefaultAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await LoadReceiverAsync();
+        LoadConversations();
+
+        if (!CurrentUser.IsAuthenticated ||
+            CurrentUser.UserId is null)
+        {
+            ActiveConversationUserId = 0;
+            messages.Clear();
+            return;
+        }
+
+        if (ConversationUsers.Count > 0)
+        {
+            if (!ConversationUsers.Contains(ActiveConversationUserId))
+            {
+                await OpenConversation(ConversationUsers[0]);
+            }
+
+            return;
+        }
+
+        ActiveConversationUserId = 0;
+        messages.Clear();
+    }
+
+    private bool CanSend =>
+        ActiveConversationUserId > 0 &&
+        CurrentUser.UserId.HasValue &&
+        ActiveConversationUserId != CurrentUser.UserId.Value &&
+        ConversationUsers.Contains(ActiveConversationUserId) &&
+        hubConnection?.State == HubConnectionState.Connected &&
+        !string.IsNullOrWhiteSpace(message);
+
+    protected override async Task OnInitializedAsync()
+    {
+        hubConnection = new HubConnectionBuilder()
+            .WithUrl(
+                Navigation.ToAbsoluteUri("/chathub"),
+                options =>
+                {
+                    options.AccessTokenProvider =
+                        () => Task.FromResult(CurrentUser.AccessToken);
+                })
+            .WithAutomaticReconnect()
+            .Build();
+
+        hubConnection.On<int, string>(
+            "ReceiveMessage",
+            async (senderId, receivedMessage) =>
+            {
+                await InvokeAsync(async () =>
+                {
+                    if (CurrentUser.UserId is null)
+                        return;
+
+                    var myId = CurrentUser.UserId.Value;
+
+                    LoadConversations();
+
+                    if (ActiveConversationUserId > 0 &&
+                        (senderId == ActiveConversationUserId ||
+                         senderId == myId))
+                    {
+                        // SignalR olayı alındığında veritabanından
+                        // seçili konuşmanın güncel geçmişini yükle.
+                        var history = ChatService.GetConversation(
+                            myId, ActiveConversationUserId);
+
+                        messages.Clear();
+
+                        foreach (var item in history)
+                        {
+                            messages.Add(FormatChatMessage(item));
+                        }
+
+                        if (senderId == ActiveConversationUserId)
+                        {
+                            await ChatService.MarkConversationAsReadAsync(
+                                myId, ActiveConversationUserId);
+                        }
+                    }
+
+                    await OnUnreadChanged.InvokeAsync();
+                    StateHasChanged();
+                });
+            });
+
+        hubConnection.Reconnected += async _ =>
+        {
+            await InvokeAsync(StateHasChanged);
+        };
+
+        hubConnection.Reconnecting += async _ =>
+        {
+            await InvokeAsync(StateHasChanged);
+        };
+
+        hubConnection.Closed += async _ =>
+        {
+            if (!chatDisposed)
+                await InvokeAsync(StateHasChanged);
+        };
+
+        await Task.CompletedTask;
+    }
+
+    protected override Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+            _ = MonitorChatConnectionAsync();
+
+        return Task.CompletedTask;
+    }
+
+    private async Task MonitorChatConnectionAsync()
+    {
+        try
+        {
+            while (!chatLifetime.IsCancellationRequested)
+            {
+                await InvokeAsync(EnsureChatConnectionAsync);
+
+                await Task.Delay(
+                    TimeSpan.FromSeconds(3),
+                    chatLifetime.Token);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            if (!chatDisposed)
+                Console.Error.WriteLine(
+                    "CHAT MONITOR ERROR: " + ex.Message);
+        }
+    }
+
+    private async Task EnsureChatConnectionAsync()
+    {
+        if (chatDisposed ||
+            connectionStarting ||
+            hubConnection is null ||
+            hubConnection.State != HubConnectionState.Disconnected ||
+            !CurrentUser.IsAuthenticated ||
+            string.IsNullOrWhiteSpace(CurrentUser.AccessToken) ||
+            DateTime.UtcNow < nextConnectionAttempt)
+            return;
+
+        connectionStarting = true;
+
+        try
+        {
+            using var timeout =
+                CancellationTokenSource.CreateLinkedTokenSource(
+                    chatLifetime.Token);
+
+            timeout.CancelAfter(TimeSpan.FromSeconds(15));
+
+            await hubConnection.StartAsync(timeout.Token);
+
+            chatError = null;
+
+            Console.WriteLine("CHAT SIGNALR CONNECTED");
+        }
+        catch (Exception ex)
+        {
+            if (!chatDisposed)
+            {
+                nextConnectionAttempt =
+                    DateTime.UtcNow.AddSeconds(5);
+
+                chatError =
+                    "Mesajlaşma bağlantısı yeniden deneniyor.";
+
+                Console.Error.WriteLine(
+                    "CHAT SIGNALR ERROR: " +
+                    ex.GetType().Name + " - " + ex.Message);
+            }
+        }
+        finally
+        {
+            connectionStarting = false;
+
+            if (!chatDisposed)
+                StateHasChanged();
+        }
+    }
+
+    private async Task Send()
+    {
+        if (!CanSend || hubConnection is null)
+            return;
+
+        try
+        {
+            chatError = null;
+
+            await hubConnection.InvokeAsync(
+                "SendDirectMessage",
+                ActiveConversationUserId,
+                message.Trim());
+
+            message = string.Empty;
+        }
+        catch (Exception)
+        {
+            chatError =
+                "Mesaj gönderilemedi. Bağlantınızı kontrol edip tekrar deneyin.";
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        chatDisposed = true;
+        chatLifetime.Cancel();
+
+        if (hubConnection is not null)
+            await hubConnection.DisposeAsync();
+
+        chatLifetime.Dispose();
+    }
+}

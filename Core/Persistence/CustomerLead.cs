@@ -6,6 +6,8 @@ public class CustomerLead
 
     public Guid? AssignedUserId { get; set; }
 
+    public int? OwnerUserId { get; set; }
+
     public string FullName { get; set; } = string.Empty;
 
     public string PhoneNumber { get; set; } = string.Empty;

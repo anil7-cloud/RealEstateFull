@@ -18,13 +18,13 @@ public class PropertyController : ControllerBase
     [HttpGet]
     public IActionResult GetAll()
     {
-        return Ok(_db.Properties.ToList());
+        return Ok(_db.Properties.AsNoTracking().Where(x => x.IsActive).ToList());
     }
 
     [HttpGet("filter")]
     public IActionResult Filter(string city, decimal? minPrice, decimal? maxPrice)
     {
-        var query = _db.Properties.AsQueryable();
+        var query = _db.Properties.AsNoTracking().Where(x => x.IsActive);
 
         if (!string.IsNullOrEmpty(city))
             query = query.Where(x => x.Location.Contains(city));

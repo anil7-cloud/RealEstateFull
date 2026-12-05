@@ -1,12 +1,22 @@
 @page "/lead-pipeline"
 
-@inject HttpClient Http
+@using REAL_ESTATE_CLEAN.Infrastructure.Auth
+@using REAL_ESTATE_CLEAN.Core.Application.Subscriptions
+@using System.Net.Http.Headers
+@using System.Net.Http.Json
+@inject CurrentUserService CurrentUser
+@inject FeatureAccessService Features
+@inject NavigationManager Navigation
 
 <h1>Lead Pipeline</h1>
 
 <div class="pipeline">
 
-@if (pipelines == null)
+@if (!string.IsNullOrEmpty(loadError))
+{
+    <p role="alert">@loadError</p>
+}
+else if (pipelines == null)
 {
     <p>Yükleniyor...</p>
 }
@@ -34,11 +44,46 @@ else
     private List<PipelineDto>? pipelines;
 
 
+
+    private string? loadError;
+
     protected override async Task OnInitializedAsync()
     {
-        pipelines = await Http.GetFromJsonAsync<List<PipelineDto>>(
-            "api/lead-dashboard/pipeline");
+        try
+        {
+            if (!CurrentUser.IsAuthenticated ||
+                CurrentUser.UserId is not int userId ||
+                userId <= 0 ||
+                string.IsNullOrWhiteSpace(CurrentUser.AccessToken))
+            {
+                loadError = "Lutfen giris yapiniz.";
+                return;
+            }
+
+            if (!await Features.CanAccessAsync(
+                userId, PackageFeature.AdvancedCrm))
+            {
+                loadError = "Standard veya ust paket gereklidir.";
+                return;
+            }
+
+            using var client = new HttpClient();
+
+            client.BaseAddress = new Uri(Navigation.BaseUri);
+
+            client.DefaultRequestHeaders.Authorization =
+                new AuthenticationHeaderValue(
+                    "Bearer", CurrentUser.AccessToken);
+
+            pipelines = await client.GetFromJsonAsync<List<PipelineDto>>(
+                "api/lead-dashboard/pipeline");
+        }
+        catch
+        {
+            loadError = "CRM verileri yuklenemedi.";
+        }
     }
+
 
 
     public class PipelineDto

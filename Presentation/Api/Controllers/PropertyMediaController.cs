@@ -1,3 +1,8 @@
+using REAL_ESTATE_CLEAN.Infrastructure.Storage;
+using REAL_ESTATE_CLEAN.Core.Application.Subscriptions;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authentication;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using REAL_ESTATE_CLEAN.Core.Persistence;
@@ -10,13 +15,41 @@ public class PropertyMediaController : ControllerBase
 {
     private readonly AppDbContext _db;
     private readonly IWebHostEnvironment _environment;
+    private readonly PropertyMediaAccessService _access;
 
     public PropertyMediaController(
         AppDbContext db,
-        IWebHostEnvironment environment)
+        IWebHostEnvironment environment,
+        PropertyMediaAccessService access)
     {
         _db = db;
         _environment = environment;
+        _access = access;
+    }
+
+    private async Task<int?> GetMediaUserIdAsync(
+        bool allowMediaCookie = false)
+    {
+        var jwt = await HttpContext.AuthenticateAsync("Bearer");
+
+        if (!jwt.Succeeded && allowMediaCookie &&
+            !Request.Headers.ContainsKey("Authorization"))
+        {
+            jwt = await HttpContext.AuthenticateAsync(
+                "EstarelqMedia");
+        }
+
+        if (!jwt.Succeeded)
+        {
+            return null;
+        }
+
+        var value = jwt.Principal?.FindFirstValue(
+            ClaimTypes.NameIdentifier);
+
+        return int.TryParse(value, out var id) && id > 0
+            ? id
+            : null;
     }
 
     [HttpGet("{propertyId:int}/media")]
@@ -24,9 +57,25 @@ public class PropertyMediaController : ControllerBase
         int propertyId,
         CancellationToken cancellationToken)
     {
+
+        Response.Headers["Cache-Control"] = "private, no-store";
+
+        var userId = await GetMediaUserIdAsync(
+            allowMediaCookie: true);
+
+        if (!await _access.CanViewPropertyAsync(
+                userId, propertyId, cancellationToken))
+        {
+            return NotFound();
+        }
+
+        var isOwner = await _access.CanManagePropertyAsync(
+            userId, propertyId, cancellationToken);
+
         var media = await _db.PropertyMedia
-            .Where(x => x.PropertyId == propertyId)
-            .OrderByDescending(x => x.IsCover)
+            .Where(x => x.PropertyId == propertyId &&
+                        (isOwner || x.IsActive))
+            .OrderByDescending(x => x.IsPrimary)
             .ThenBy(x => x.DisplayOrder)
             .ThenBy(x => x.CreatedAt)
             .ToListAsync(cancellationToken);
@@ -34,6 +83,7 @@ public class PropertyMediaController : ControllerBase
         return Ok(media);
     }
 
+    [Authorize(AuthenticationSchemes = "Bearer")]
     [HttpPost("{propertyId:int}/media/images")]
     [RequestSizeLimit(104857600)]
     public async Task<IActionResult> UploadImages(
@@ -41,6 +91,20 @@ public class PropertyMediaController : ControllerBase
         [FromForm] List<IFormFile> files,
         CancellationToken cancellationToken)
     {
+
+        var userId = await GetMediaUserIdAsync();
+
+        if (!userId.HasValue)
+        {
+            return Unauthorized();
+        }
+
+        if (!await _access.CanManagePropertyAsync(
+                userId, propertyId, cancellationToken))
+        {
+            return NotFound();
+        }
+
         var propertyExists = await _db.Properties
             .AnyAsync(
                 x => x.Id == propertyId,
@@ -92,7 +156,7 @@ public class PropertyMediaController : ControllerBase
                 x =>
                     x.PropertyId == propertyId &&
                     x.MediaType == "Image" &&
-                    x.IsCover,
+                    x.IsPrimary,
                 cancellationToken);
 
         var uploaded = new List<PropertyMedia>();
@@ -168,6 +232,7 @@ public class PropertyMediaController : ControllerBase
         return Ok(uploaded);
     }
 
+    [Authorize(AuthenticationSchemes = "Bearer")]
     [HttpPost("{propertyId:int}/media/video")]
     [RequestSizeLimit(524288000)]
     public async Task<IActionResult> UploadVideo(
@@ -175,6 +240,20 @@ public class PropertyMediaController : ControllerBase
         IFormFile file,
         CancellationToken cancellationToken)
     {
+
+        var userId = await GetMediaUserIdAsync();
+
+        if (!userId.HasValue)
+        {
+            return Unauthorized();
+        }
+
+        if (!await _access.CanManagePropertyAsync(
+                userId, propertyId, cancellationToken))
+        {
+            return NotFound();
+        }
+
         var propertyExists = await _db.Properties
             .AnyAsync(
                 x => x.Id == propertyId,
@@ -280,11 +359,26 @@ public class PropertyMediaController : ControllerBase
         return Ok(media);
     }
 
+    [Authorize(AuthenticationSchemes = "Bearer")]
     [HttpDelete("media/{mediaId:int}")]
     public async Task<IActionResult> DeleteMedia(
         int mediaId,
         CancellationToken cancellationToken)
     {
+
+        var userId = await GetMediaUserIdAsync();
+
+        if (!userId.HasValue)
+        {
+            return Unauthorized();
+        }
+
+        if (!await _access.CanManageMediaAsync(
+                userId, mediaId, cancellationToken))
+        {
+            return NotFound();
+        }
+
         var media = await _db.PropertyMedia
             .FirstOrDefaultAsync(
                 x => x.Id == mediaId,
@@ -298,54 +392,92 @@ public class PropertyMediaController : ControllerBase
             });
         }
 
-        var relativePath =
-            media.Url.TrimStart('/')
-                .Replace('/', Path.DirectorySeparatorChar);
+        string physicalPath;
 
-        var physicalPath =
-            Path.Combine(
-                _environment.WebRootPath,
-                relativePath);
-
-        if (System.IO.File.Exists(physicalPath))
+        try
         {
-            System.IO.File.Delete(physicalPath);
+            physicalPath = PropertyMediaPathResolver.Resolve(
+                _environment,
+                media.PropertyId,
+                media.MediaType,
+                media.Url);
+        }
+        catch (ArgumentException)
+        {
+            return BadRequest(new
+            {
+                message = "Geçersiz medya bilgisi."
+            });
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return BadRequest(new
+            {
+                message = "Geçersiz medya dosya yolu."
+            });
         }
 
         var wasCover = media.IsCover;
         var propertyId = media.PropertyId;
+        var mediaUrl = media.MediaUrl;
+        var mediaType = media.MediaType;
 
-        _db.PropertyMedia.Remove(media);
-
-        await _db.SaveChangesAsync(
-            cancellationToken);
-
-        if (wasCover)
+        await using (var transaction =
+            await _db.Database.BeginTransactionAsync(
+                cancellationToken))
         {
-            var nextImage = await _db.PropertyMedia
-                .Where(x =>
-                    x.PropertyId == propertyId &&
-                    x.MediaType == "Image")
-                .OrderBy(x => x.DisplayOrder)
-                .FirstOrDefaultAsync(cancellationToken);
+            _db.PropertyMedia.Remove(media);
 
-            if (nextImage != null)
+            if (wasCover)
             {
-                nextImage.IsCover = true;
+                var nextImage = await _db.PropertyMedia
+                    .Where(x =>
+                        x.PropertyId == propertyId &&
+                        x.Id != mediaId &&
+                        x.MediaType == "Image" &&
+                        x.IsActive)
+                    .OrderBy(x => x.DisplayOrder)
+                    .FirstOrDefaultAsync(cancellationToken);
 
-                await _db.SaveChangesAsync(
-                    cancellationToken);
+                if (nextImage != null)
+                {
+                    nextImage.IsCover = true;
+                }
             }
+
+            await _db.SaveChangesAsync(
+                cancellationToken);
+
+            await transaction.CommitAsync(
+                cancellationToken);
         }
+
+        // Physical file cleanup is deferred.
+        // Shared media must not be deleted during an API request.
 
         return NoContent();
     }
 
+    [Authorize(AuthenticationSchemes = "Bearer")]
     [HttpPut("media/{mediaId:int}/cover")]
     public async Task<IActionResult> SetCover(
         int mediaId,
         CancellationToken cancellationToken)
     {
+
+        var userId = await GetMediaUserIdAsync();
+
+        if (!userId.HasValue)
+        {
+            return Unauthorized();
+        }
+
+        if (!await _access.CanManageMediaAsync(
+                userId, mediaId, cancellationToken))
+        {
+            return NotFound();
+        }
+
         var media = await _db.PropertyMedia
             .FirstOrDefaultAsync(
                 x => x.Id == mediaId,
@@ -386,12 +518,27 @@ public class PropertyMediaController : ControllerBase
         return Ok(media);
     }
 
+    [Authorize(AuthenticationSchemes = "Bearer")]
     [HttpPut("{propertyId:int}/media/reorder")]
     public async Task<IActionResult> ReorderMedia(
         int propertyId,
         [FromBody] List<MediaOrderRequest> request,
         CancellationToken cancellationToken)
     {
+
+        var userId = await GetMediaUserIdAsync();
+
+        if (!userId.HasValue)
+        {
+            return Unauthorized();
+        }
+
+        if (!await _access.CanManagePropertyAsync(
+                userId, propertyId, cancellationToken))
+        {
+            return NotFound();
+        }
+
         if (request == null || request.Count == 0)
         {
             return BadRequest(new

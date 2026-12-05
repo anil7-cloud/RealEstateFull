@@ -193,6 +193,30 @@
     </section>
 }
 
+@if (CurrentUser.IsAuthenticated)
+{
+    <section class="save-search-panel">
+        <label for="save-search-name">Arama adı</label>
+
+        <input id="save-search-name"
+               type="text"
+               @bind="saveSearchName"
+               @bind:event="oninput"
+               placeholder="Aramaya bir isim verin" />
+
+        <button type="button"
+                class="run-saved-button"
+                @onclick="SaveCurrentSearch">
+            Aramayı Kaydet
+        </button>
+
+        @if (!string.IsNullOrWhiteSpace(saveSearchMessage))
+        {
+            <p role="status">@saveSearchMessage</p>
+        }
+    </section>
+}
+
 @if (loading)
 {
     <p>İlanlar aranıyor...</p>

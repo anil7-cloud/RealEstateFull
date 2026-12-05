@@ -82,7 +82,25 @@ public class PaymentService
         if (payment is null)
             return false;
 
-        payment.Status = status.Trim();
+        var normalizedStatus = status?.Trim();
+
+        if (string.IsNullOrWhiteSpace(normalizedStatus))
+            return false;
+
+        if (string.Equals(
+                normalizedStatus,
+                "Paid",
+                StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(
+                normalizedStatus,
+                "Completed",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                "Payment verification is required.");
+        }
+
+        payment.Status = normalizedStatus;
 
         if (string.Equals(
             status,

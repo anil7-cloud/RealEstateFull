@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using System.IdentityModel.Tokens.Jwt;
@@ -11,6 +12,8 @@ namespace REAL_ESTATE_CLEAN.Infrastructure.Auth;
 public class AuthService
 {
     private readonly AppDbContext _db;
+
+    private readonly PasswordHasher<AppUser> _passwordHasher = new();
     private readonly IConfiguration _config;
     private readonly SpamProtectionService _spamProtectionService;
 
@@ -44,10 +47,12 @@ public class AuthService
             LastName = "Kullanıcı",
             Email = email,
             PhoneNumber = "",
-            PasswordHash = password,
+            PasswordHash = "",
             Role = "User",
             CreatedAt = DateTime.UtcNow
         };
+
+        user.PasswordHash = _passwordHasher.HashPassword(user, password);
 
         _db.Users.Add(user);
 
@@ -69,7 +74,9 @@ public class AuthService
         if (user == null)
             return null;
 
-        if (user.PasswordHash != password)
+        if (_passwordHasher.VerifyHashedPassword(
+                user, user.PasswordHash, password)
+            == PasswordVerificationResult.Failed)
             return null;
 
         return user;
@@ -85,7 +92,9 @@ public class AuthService
         if (user == null)
             return null;
 
-        if (user.PasswordHash != password)
+        if (_passwordHasher.VerifyHashedPassword(
+                user, user.PasswordHash, password)
+            == PasswordVerificationResult.Failed)
             return null;
 
         return GenerateToken(user);
@@ -123,6 +132,7 @@ public class AuthService
 
         var token = new JwtSecurityToken(
             issuer: _config["Jwt:Issuer"],
+            audience: _config["Jwt:Audience"],
             claims: claims,
             expires: DateTime.UtcNow.AddDays(1),
             signingCredentials: creds);

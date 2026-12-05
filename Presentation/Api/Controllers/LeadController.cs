@@ -4,6 +4,7 @@ using REAL_ESTATE_CLEAN.Core.Persistence;
 
 namespace REAL_ESTATE_CLEAN.Presentation.Api.Controllers;
 
+[Microsoft.AspNetCore.Authorization.Authorize(AuthenticationSchemes = "Bearer")]
 [ApiController]
 [Route("api/[controller]")]
 public class LeadController : ControllerBase
@@ -19,7 +20,14 @@ public class LeadController : ControllerBase
     [HttpGet]
     public async Task<IActionResult> GetAll()
     {
-        var leads = await _leadService.GetAllAsync();
+        if (!int.TryParse(
+            User.FindFirst(
+                System.Security.Claims.ClaimTypes.NameIdentifier
+            )?.Value, out var userId) || userId <= 0)
+            return Unauthorized();
+
+
+        var leads = await _leadService.GetAllAsync(userId);
 
         return Ok(leads);
     }
@@ -28,7 +36,14 @@ public class LeadController : ControllerBase
     [HttpGet("{id}")]
     public async Task<IActionResult> GetById(int id)
     {
-        var lead = await _leadService.GetByIdAsync(id);
+        if (!int.TryParse(
+            User.FindFirst(
+                System.Security.Claims.ClaimTypes.NameIdentifier
+            )?.Value, out var userId) || userId <= 0)
+            return Unauthorized();
+
+
+        var lead = await _leadService.GetByIdAsync(id, userId);
 
         if (lead == null)
             return NotFound();
@@ -40,16 +55,44 @@ public class LeadController : ControllerBase
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] Lead request)
     {
-        var result = await _leadService.CreateAsync(request);
+        if (!int.TryParse(
+            User.FindFirst(
+                System.Security.Claims.ClaimTypes.NameIdentifier
+            )?.Value, out var userId) || userId <= 0)
+            return Unauthorized();
 
-        return Ok(result);
+
+        try
+        {
+            var result = await _leadService.CreateAsync(request, userId);
+            return Ok(result);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Unauthorized();
+        }
+        catch (InvalidOperationException ex)
+            when (ex.Message == "CUSTOMER_QUOTA_EXCEEDED")
+        {
+            return Conflict(new
+            {
+                message = "Musteri limitine ulastiniz."
+            });
+        }
     }
 
 
     [HttpDelete("{id}")]
     public async Task<IActionResult> Delete(int id)
     {
-        var result = await _leadService.DeleteAsync(id);
+        if (!int.TryParse(
+            User.FindFirst(
+                System.Security.Claims.ClaimTypes.NameIdentifier
+            )?.Value, out var userId) || userId <= 0)
+            return Unauthorized();
+
+
+        var result = await _leadService.DeleteAsync(id, userId);
 
         if (!result)
             return NotFound();

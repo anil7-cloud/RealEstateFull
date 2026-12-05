@@ -1,3 +1,5 @@
+@using Microsoft.JSInterop
+@inject IJSRuntime MediaSessionJS
 @inherits LayoutComponentBase
 
 @namespace REAL_ESTATE_CLEAN.Shared
@@ -8,6 +10,10 @@
 @inject NavigationManager Nav
 @using REAL_ESTATE_CLEAN.Core.Application.Services
 @inject NotificationService NotificationService
+@inject ChatService ChatService
+@using Microsoft.Extensions.DependencyInjection
+@inject IServiceScopeFactory ScopeFactory
+@implements IAsyncDisposable
 
 <div class="topbar">
 
@@ -15,6 +21,8 @@
     <a href="/properties">Properties</a>
     <a href="/add-property">Add Property</a>
     <a href="/search">Search</a>
+    <a href="/packages">Abonelik Paketleri</a>
+<a href="/customers">👥 Müşteriler</a>
     <a href="/favorites">❤️ Favoriler</a>
     <a href="/notifications">
         🔔 Bildirimler
@@ -25,7 +33,7 @@
             </span>
         }
     </a>
-    <a href="/chat">Chat</a>
+
 
     @if (CurrentUser.IsAuthenticated)
     {
@@ -57,6 +65,30 @@
 <div class="content">
     @Body
 </div>
+
+<button type="button"
+        class="floating-chat-button"
+        @onclick="ToggleChat">
+    💬 Mesajlar
+    @if (unreadMessageCount > 0)
+    {
+        <span class="chat-unread-badge">@unreadMessageCount</span>
+    }
+</button>
+
+@if (chatOpen)
+{
+    <div class="floating-chat-panel">
+        <div class="floating-chat-header">
+            <strong>💬 Mesajlar</strong>
+            <button type="button" @onclick="ToggleChat">✕</button>
+        </div>
+
+        <div class="floating-chat-body">
+            <FloatingChatContent OnUnreadChanged="RefreshUnreadMessages" />
+        </div>
+    </div>
+}
 
 <style>
 
@@ -115,16 +147,183 @@
     padding: 20px;
 }
 
+ .floating-chat-button {
+    position: fixed;
+    right: 24px;
+    bottom: 24px;
+    z-index: 9999;
+    background: #2563eb;
+    color: white;
+    padding: 14px 20px;
+    border-radius: 30px;
+    text-decoration: none;
+    font-weight: bold;
+    box-shadow: 0 4px 15px rgba(0,0,0,0.25);
+}
+
+.floating-chat-button:hover {
+    background: #1d4ed8;
+    color: white;
+}
+
+
+.floating-chat-panel {
+    position: fixed;
+    right: 24px;
+    bottom: 85px;
+    width: min(360px, calc(100vw - 32px));
+    height: 460px;
+    background: white;
+    border: 1px solid #ddd;
+    border-radius: 14px;
+    box-shadow: 0 8px 30px rgba(0,0,0,0.2);
+    z-index: 9998;
+    overflow: hidden;
+}
+
+.floating-chat-header {
+    background: #2563eb;
+    color: white;
+    padding: 14px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.floating-chat-header button {
+    background: transparent;
+    color: white;
+    border: none;
+    cursor: pointer;
+    font-size: 18px;
+}
+
+.floating-chat-body {
+    padding: 16px;
+    overflow-y: auto;
+    height: calc(100% - 55px);
+}
+
+.floating-chat-button {
+    border: none;
+    cursor: pointer;
+}
+
+.chat-unread-badge {
+    display: inline-block;
+    min-width: 20px;
+    padding: 2px 6px;
+    margin-left: 6px;
+    border-radius: 999px;
+    background: #dc2626;
+    color: white;
+    font-size: 12px;
+    font-weight: 700;
+    text-align: center;
+}
+
 </style>
 
 @code {
+    private bool chatOpen;
+    private readonly CancellationTokenSource notificationLifetime = new();
+    private Task? notificationMonitor;
+
+    protected override Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+            notificationMonitor = MonitorUnreadMessagesAsync(
+                notificationLifetime.Token);
+
+        return Task.CompletedTask;
+    }
+
+    private async Task MonitorUnreadMessagesAsync(
+        CancellationToken cancellationToken)
+    {
+        using var timer = new PeriodicTimer(
+            TimeSpan.FromSeconds(3));
+
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellationToken))
+            {
+                try
+                {
+                    await InvokeAsync(() =>
+                    {
+                        var userId = CurrentUser.UserId;
+                        var count = 0;
+
+                        if (CurrentUser.IsAuthenticated &&
+                            userId.HasValue)
+                        {
+                            using var scope = ScopeFactory.CreateScope();
+
+                            var service = scope.ServiceProvider
+                                .GetRequiredService<ChatService>();
+
+                            count = service.GetUnreadMessageCount(
+                                userId.Value);
+                        }
+
+                        if (unreadMessageCount != count)
+                        {
+                            unreadMessageCount = count;
+                            StateHasChanged();
+                        }
+                    });
+                }
+                catch (Exception ex)
+                {
+                    Console.Error.WriteLine(
+                        "UNREAD MESSAGE ERROR: " + ex.Message);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        notificationLifetime.Cancel();
+
+        if (notificationMonitor is not null)
+            await notificationMonitor;
+
+        notificationLifetime.Dispose();
+    }
+
+
+    private void ToggleChat()
+    {
+        chatOpen = !chatOpen;
+    }
+
     private int unreadNotificationCount;
+    private int unreadMessageCount;
+
+    private Task RefreshUnreadMessages()
+    {
+        unreadMessageCount =
+            CurrentUser.IsAuthenticated && CurrentUser.UserId.HasValue
+                ? ChatService.GetUnreadMessageCount(CurrentUser.UserId.Value)
+                : 0;
+
+        return InvokeAsync(StateHasChanged);
+    }
 
     protected override async Task OnInitializedAsync()
     {
         if (CurrentUser.IsAuthenticated &&
             CurrentUser.UserId.HasValue)
         {
+            unreadMessageCount =
+                ChatService.GetUnreadMessageCount(
+                    CurrentUser.UserId.Value);
+
             unreadNotificationCount =
                 await NotificationService.GetUnreadCount(
                     CurrentUser.UserId.Value);
@@ -132,9 +331,32 @@
     }
 
 
-    private void Logout()
+    private async Task Logout()
     {
+
+        try
+        {
+            var mediaEnded =
+                await MediaSessionJS.InvokeAsync<bool>(
+                    "estarelqMediaSession.end");
+
+            if (!mediaEnded)
+            {
+                Console.WriteLine(
+                    "MEDIA SESSION END FAILED");
+            }
+        }
+        catch (Exception)
+        {
+            Console.WriteLine(
+                "MEDIA SESSION LOGOUT CONNECTION FAILED");
+        }
+
         CurrentUser.Clear();
+
+        unreadMessageCount = 0;
+        unreadNotificationCount = 0;
+        chatOpen = false;
 
         Nav.NavigateTo("/login");
     }

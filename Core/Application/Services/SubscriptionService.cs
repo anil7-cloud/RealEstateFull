@@ -12,29 +12,16 @@ public class SubscriptionService
         _context = context;
     }
 
-    public async Task<Subscription> CreateSubscription(
+    [Obsolete("Use verified payment fulfillment instead.")]
+    public Task<Subscription> CreateSubscription(
         int userId,
         string planName,
         decimal price,
         int durationDays)
     {
-        var subscription = new Subscription
-        {
-            UserId = userId,
-            PlanName = planName,
-            Price = price,
-            StartDate = DateTime.UtcNow,
-            EndDate = DateTime.UtcNow.AddDays(durationDays),
-            IsActive = true
-        };
-
-        _context.Subscriptions.Add(subscription);
-
-        await _context.SaveChangesAsync();
-
-        return subscription;
+        throw new InvalidOperationException(
+            "Direct subscription activation is disabled.");
     }
-
 
     public async Task<Subscription?> GetSubscriptionById(int id)
     {

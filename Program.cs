@@ -1,3 +1,7 @@
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.IdentityModel.Tokens;
+using System.Text;
 using Google.Apis.Auth.OAuth2;
 using FirebaseAdmin;
 using REAL_ESTATE_CLEAN.Infrastructure.Auth;
@@ -7,6 +11,56 @@ using REAL_ESTATE_CLEAN.Core.Application;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// JWT authentication for SignalR
+builder.Services
+    .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        var jwtKey = builder.Configuration["Jwt:Key"]
+            ?? throw new InvalidOperationException("Jwt:Key eksik.");
+
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = new SymmetricSecurityKey(
+                Encoding.UTF8.GetBytes(jwtKey)),
+            ValidateIssuer = true,
+            ValidIssuer = builder.Configuration["Jwt:Issuer"],
+            ValidateAudience = true,
+            ValidAudience = builder.Configuration["Jwt:Audience"],
+            ValidateLifetime = true,
+            ClockSkew = TimeSpan.FromMinutes(1)
+        };
+
+        options.Events = new JwtBearerEvents
+        {
+            OnMessageReceived = context =>
+            {
+                var token = context.Request.Query["access_token"];
+
+                if (!string.IsNullOrEmpty(token) &&
+                    context.HttpContext.Request.Path.StartsWithSegments("/chathub"))
+                {
+                    context.Token = token;
+                }
+
+                return Task.CompletedTask;
+            }
+        };
+    });
+
+builder.Services.AddAuthorization();
+builder.Services.AddScoped<REAL_ESTATE_CLEAN.Core.Application.Services.LeadEmailService>();
+builder.Services.AddScoped<REAL_ESTATE_CLEAN.Core.Application.Services.LeadDashboardService>();
+builder.Services.AddScoped<
+    REAL_ESTATE_CLEAN.Core.Application.Services.CrmAccessService>();
+
+builder.Services.AddScoped<REAL_ESTATE_CLEAN.Core.Application.Interfaces.Services.IPropertyAiCustomerSalesLeadForecastCoreService,
+    REAL_ESTATE_CLEAN.Core.Application.Services.PropertyAiCustomerSalesLeadForecastCoreService>();
+builder.Services.AddScoped<REAL_ESTATE_CLEAN.Core.Application.Services.LeadService>();
+builder.Services.AddHttpContextAccessor();
+
 
 var firebaseCredentialsPath =
     builder.Configuration["Firebase:CredentialsPath"];
@@ -54,6 +108,7 @@ builder.Services.AddScoped<REAL_ESTATE_CLEAN.Services.Ai.PropertyCustomerMatchNo
 
 builder.Services.AddRazorPages();
 builder.Services.AddServerSideBlazor();
+builder.Services.AddSignalR();
 
 builder.Services.AddScoped<AppointmentService>();
 builder.Services.AddScoped<REAL_ESTATE_CLEAN.Core.Application.Services.PaymentService>();
@@ -384,14 +439,219 @@ builder.Services.AddScoped<EmailSenderService>();
 builder.Services.AddScoped<FcmPushSenderService>();
 builder.Services.AddScoped<CurrentUserService>();
 
+builder.Services.AddScoped<REAL_ESTATE_CLEAN.Core.Application.Subscriptions.PropertyQuotaService>();
+
+builder.Services.AddScoped<REAL_ESTATE_CLEAN.Core.Application.Subscriptions.PackageService>();
+builder.Services.AddScoped<REAL_ESTATE_CLEAN.Core.Application.Subscriptions.PaymentOrderService>();
+builder.Services.AddScoped<REAL_ESTATE_CLEAN.Core.Application.Subscriptions.PaymentCheckoutSessionService>();
+builder.Services.AddScoped<REAL_ESTATE_CLEAN.Core.Application.Subscriptions.PaymentCheckoutLifecycleService>();
+
+builder.Services.AddScoped<
+    REAL_ESTATE_CLEAN.Core.Application.Subscriptions.PaymentCheckoutRecoveryService>();
+builder.Services.AddScoped<
+    REAL_ESTATE_CLEAN.Core.Application.Subscriptions.IPaymentVerifier,
+    REAL_ESTATE_CLEAN.Core.Application.Subscriptions.DisabledPaymentVerifier>();
+builder.Services.AddScoped<REAL_ESTATE_CLEAN.Core.Application.Subscriptions.PaymentFulfillmentService>();
+
+builder.Services.AddScoped<REAL_ESTATE_CLEAN.Core.Application.Subscriptions.PropertyPublicationService>();
+
+builder.Services.AddScoped<REAL_ESTATE_CLEAN.Core.Application.Subscriptions.CustomerManagementService>();
+
+builder.Services.AddScoped<REAL_ESTATE_CLEAN.Core.Application.Subscriptions.FeatureAccessService>();
+
+builder.Services.AddScoped<REAL_ESTATE_CLEAN.Core.Application.Subscriptions.VirtualTourAccessService>();
+
+
+builder.Services.AddScoped<
+    REAL_ESTATE_CLEAN.Core.Application.Subscriptions
+        .VirtualTourMediaAccessService>();
+
+
+// Dedicated media viewing authentication.
+// Existing JWT authentication remains unchanged.
+
+builder.Services.AddAuthentication()
+    .AddCookie("EstarelqMedia", options =>
+    {
+        options.Cookie.Name = "Estarelq.Media";
+        options.Cookie.HttpOnly = true;
+
+        options.Cookie.SameSite =
+            Microsoft.AspNetCore.Http.SameSiteMode.Strict;
+
+        options.Cookie.SecurePolicy =
+            builder.Environment.IsDevelopment()
+                ? Microsoft.AspNetCore.Http.CookieSecurePolicy.SameAsRequest
+                : Microsoft.AspNetCore.Http.CookieSecurePolicy.Always;
+
+        options.Cookie.Path = "/";
+        options.Cookie.IsEssential = true;
+
+        options.ExpireTimeSpan =
+            TimeSpan.FromMinutes(30);
+
+        options.SlidingExpiration = false;
+
+        options.Events.OnRedirectToLogin = context =>
+        {
+            context.Response.StatusCode = 401;
+            return Task.CompletedTask;
+        };
+
+        options.Events.OnRedirectToAccessDenied = context =>
+        {
+            context.Response.StatusCode = 403;
+            return Task.CompletedTask;
+        };
+    });
+
+builder.Services.AddScoped<
+    REAL_ESTATE_CLEAN.Core.Application.Subscriptions.PropertyMediaAccessService>();
+
+builder.Services.AddMemoryCache();
+
+builder.Services.AddSingleton<
+    REAL_ESTATE_CLEAN.Infrastructure.Security.MediaSessionTicketStore>();
+
+builder.Services
+    .AddOptions<Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationOptions>(
+        "EstarelqMedia")
+    .Configure<REAL_ESTATE_CLEAN.Infrastructure.Security.MediaSessionTicketStore>(
+        (options, store) =>
+        {
+            options.SessionStore = store;
+        });
+
+builder.Services.AddSingleton<
+    REAL_ESTATE_CLEAN.Infrastructure.Payments.IyzicoOptionsFactory>();
+
+builder.Services.AddSingleton<REAL_ESTATE_CLEAN.Infrastructure.Payments.IyzicoCallbackOptions>();
+
+builder.Services.AddScoped<
+    REAL_ESTATE_CLEAN.Infrastructure.Payments.IIyzicoCheckoutGateway,
+    REAL_ESTATE_CLEAN.Infrastructure.Payments.IyzicoCheckoutGateway>();
+
+builder.Services.AddScoped<
+    REAL_ESTATE_CLEAN.Infrastructure.Payments.IIyzicoReportingGateway,
+    REAL_ESTATE_CLEAN.Infrastructure.Payments.IyzicoReportingGateway>();
+
+
+builder.Services.AddScoped<
+    REAL_ESTATE_CLEAN.Infrastructure.Payments.IyzicoCheckoutStartService>();
+
+builder.Services.AddHostedService<REAL_ESTATE_CLEAN.Core.Application.Subscriptions.PaymentCheckoutRecoveryWorker>();
+
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = 429;
+
+    options.AddPolicy("IyzicoCallbackRateLimit", context =>
+        System.Threading.RateLimiting.RateLimitPartition
+            .GetFixedWindowLimiter(
+                "iyzico-callback-global",
+                _ => new System.Threading.RateLimiting
+                    .FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 120,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0,
+                    AutoReplenishment = true
+                }));
+});
+
 var app = builder.Build();
 
+// Protect virtual tour files before static file serving.
+app.UseMiddleware<
+    REAL_ESTATE_CLEAN.Infrastructure.Middleware.VirtualTourMediaMiddleware>();
+
 app.UseStaticFiles();
+// Reject unsupported Iyzico callback requests before MVC.
+app.Use(async (context, next) =>
+{
+    if (string.Equals(
+        context.Request.Path.Value?.TrimEnd('/'),
+        "/api/payments/iyzico/callback",
+        StringComparison.OrdinalIgnoreCase))
+    {
+        context.Response.Headers["Cache-Control"] = "no-store";
+
+        if (!HttpMethods.IsPost(context.Request.Method))
+        {
+            context.Response.Headers["Allow"] = "POST";
+            context.Response.StatusCode = 405;
+            return;
+        }
+
+        if (!System.Net.Http.Headers.MediaTypeHeaderValue.TryParse(
+                context.Request.ContentType,
+                out var mediaType) ||
+            !string.Equals(
+                mediaType.MediaType,
+                "application/x-www-form-urlencoded",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            context.Response.StatusCode = 415;
+            return;
+        }
+    }
+
+    await next(context);
+});
+
 app.UseRouting();
+app.UseRateLimiter();
+app.UseAuthentication();
+app.UseAuthorization();
 
 app.MapBlazorHub();
-app.MapHub<ChatHub>("/chathub");
-app.MapControllers();
+app.MapHub<global::ChatHub>("/chathub");
+app.MapControllers()
+    .RequireAuthorization()
+    .Add(endpoint =>
+    {
+        var action = endpoint.Metadata
+            .OfType<Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor>()
+            .FirstOrDefault();
+
+        if (action == null)
+            return;
+
+        var personalControllers = new[]
+        {
+            "ChatController",
+            "LeadController",
+            "LeadActivityController",
+            "LeadCallController",
+            "LeadEmailController",
+            "LeadMeetingController",
+            "LeadPipelineController",
+            "LeadSmsController",
+            "LeadTaskController",
+            "LeadDashboardController",
+            "PropertyCustomerMatchController",
+            "PropertyAiCustomerSalesLeadForecastController",
+            "AiCustomerRankingController",
+            "MediaSessionController",
+            "PaymentOrdersController",
+            "PropertyController",
+            "PropertyMediaController",
+            "PropertyMediaUploadController",
+            "PropertyVirtualTourController",
+            "IyzicoCallbackController"
+        };
+
+        if (!personalControllers.Contains(
+            action.ControllerTypeInfo.Name))
+        {
+            endpoint.Metadata.Add(
+                new Microsoft.AspNetCore.Authorization.AuthorizeAttribute
+                {
+                    Roles = "Admin"
+                });
+        }
+    });
 
 app.MapFallbackToPage("/_Host");
 
@@ -421,6 +681,39 @@ using (var recoveryScope = app.Services.CreateScope())
         // Recovery failure must not prevent the web application from starting.
         Console.WriteLine(
             $"Batch recovery failed: {ex.Message}");
+    }
+}
+
+
+// Recover stale checkout sessions before accepting requests.
+await using (var checkoutRecoveryScope =
+    app.Services.CreateAsyncScope())
+{
+    try
+    {
+        var checkoutRecoveryService =
+            checkoutRecoveryScope.ServiceProvider
+                .GetRequiredService<
+                    REAL_ESTATE_CLEAN.Core.Application.Subscriptions
+                        .PaymentCheckoutRecoveryService>();
+
+        using var checkoutRecoveryTimeout =
+            new CancellationTokenSource(
+                TimeSpan.FromSeconds(15));
+
+        var recoveredCheckoutCount =
+            await checkoutRecoveryService.RecoverStaleAsync(
+                checkoutRecoveryTimeout.Token);
+
+        app.Logger.LogInformation(
+            "Checkout startup recovery: Recovered={Count}",
+            recoveredCheckoutCount);
+    }
+    catch (Exception)
+    {
+        app.Logger.LogWarning(
+            "Checkout startup recovery failed. " +
+            "Existing checkout protections remain active.");
     }
 }
 

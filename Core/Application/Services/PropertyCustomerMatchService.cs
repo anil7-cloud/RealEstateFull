@@ -9,15 +9,69 @@ namespace REAL_ESTATE_CLEAN.Core.Application.Services
     {
         private readonly AppDbContext _context;
 
-        public PropertyCustomerMatchService(AppDbContext context)
+        private readonly Microsoft.AspNetCore.Http.IHttpContextAccessor _http;
+        private readonly REAL_ESTATE_CLEAN.Core.Application.Subscriptions.FeatureAccessService _features;
+
+        public PropertyCustomerMatchService(
+            AppDbContext context,
+            Microsoft.AspNetCore.Http.IHttpContextAccessor http,
+            REAL_ESTATE_CLEAN.Core.Application.Subscriptions.FeatureAccessService features)
         {
             _context = context;
+            _http = http;
+            _features = features;
+        }
+
+        private async Task<int> RequireUserAsync()
+        {
+            var principal = _http.HttpContext?.User;
+
+            if (principal?.Identity?.IsAuthenticated != true ||
+                !int.TryParse(
+                    principal.FindFirst(
+                        System.Security.Claims.ClaimTypes.NameIdentifier
+                    )?.Value, out var userId) ||
+                userId <= 0)
+                throw new UnauthorizedAccessException();
+
+            if (!await _features.CanAccessAsync(
+                userId,
+                REAL_ESTATE_CLEAN.Core.Application.Subscriptions.PackageFeature.AiMatching))
+                throw new UnauthorizedAccessException(
+                    "AI matching subscription required.");
+
+            return userId;
+        }
+
+        private IQueryable<PropertyCustomerMatch> OwnedMatches(int userId)
+        {
+            return _context.Set<PropertyCustomerMatch>()
+                .Where(x =>
+                    _context.Properties.Any(p =>
+                        p.Id == x.PropertyId &&
+                        p.AppUserId == userId) &&
+                    _context.Leads.Any(l =>
+                        l.Id == x.LeadId &&
+                        l.AppUserId == userId));
+        }
+
+        private async Task RequireOwnershipAsync(
+            int userId, int propertyId, int leadId)
+        {
+            if (!await _context.Properties.AnyAsync(p =>
+                    p.Id == propertyId &&
+                    p.AppUserId == userId) ||
+                !await _context.Leads.AnyAsync(l =>
+                    l.Id == leadId &&
+                    l.AppUserId == userId))
+                throw new UnauthorizedAccessException(
+                    "Record access denied.");
         }
 
         public async Task<List<PropertyCustomerMatchDto>> GetAllAsync()
         {
-            var rows = await _context
-                .Set<PropertyCustomerMatch>()
+            var userId = await RequireUserAsync();
+            var rows = await OwnedMatches(userId)
                 .AsNoTracking()
                 .ToListAsync();
 
@@ -30,8 +84,8 @@ namespace REAL_ESTATE_CLEAN.Core.Application.Services
 
         public async Task<PropertyCustomerMatchDto?> GetByIdAsync(int id)
         {
-            var entity = await _context
-                .Set<PropertyCustomerMatch>()
+            var userId = await RequireUserAsync();
+            var entity = await OwnedMatches(userId)
                 .AsNoTracking()
                 .FirstOrDefaultAsync(x => x.Id == id);
 
@@ -43,8 +97,8 @@ namespace REAL_ESTATE_CLEAN.Core.Application.Services
         public async Task<List<PropertyCustomerMatchDto>> GetByLeadIdAsync(
             int leadId)
         {
-            var rows = await _context
-                .Set<PropertyCustomerMatch>()
+            var userId = await RequireUserAsync();
+            var rows = await OwnedMatches(userId)
                 .AsNoTracking()
                 .Where(x => x.LeadId == leadId)
                 .ToListAsync();
@@ -59,8 +113,8 @@ namespace REAL_ESTATE_CLEAN.Core.Application.Services
         public async Task<List<PropertyCustomerMatchDto>> GetByPropertyIdAsync(
             int propertyId)
         {
-            var rows = await _context
-                .Set<PropertyCustomerMatch>()
+            var userId = await RequireUserAsync();
+            var rows = await OwnedMatches(userId)
                 .AsNoTracking()
                 .Where(x => x.PropertyId == propertyId)
                 .ToListAsync();
@@ -77,8 +131,8 @@ namespace REAL_ESTATE_CLEAN.Core.Application.Services
                 int propertyId,
                 int leadId)
         {
-            var entity = await _context
-                .Set<PropertyCustomerMatch>()
+            var userId = await RequireUserAsync();
+            var entity = await OwnedMatches(userId)
                 .AsNoTracking()
                 .FirstOrDefaultAsync(x =>
                     x.PropertyId == propertyId &&
@@ -92,6 +146,10 @@ namespace REAL_ESTATE_CLEAN.Core.Application.Services
         public async Task<PropertyCustomerMatchDto> CreateAsync(
             PropertyCustomerMatchDto request)
         {
+            var userId = await RequireUserAsync();
+            await RequireOwnershipAsync(
+                userId, request.PropertyId, request.LeadId);
+
             var entity = new PropertyCustomerMatch
             {
                 PropertyId = request.PropertyId,
@@ -122,12 +180,15 @@ namespace REAL_ESTATE_CLEAN.Core.Application.Services
             int id,
             PropertyCustomerMatchDto request)
         {
-            var entity = await _context
-                .Set<PropertyCustomerMatch>()
+            var userId = await RequireUserAsync();
+            var entity = await OwnedMatches(userId)
                 .FirstOrDefaultAsync(x => x.Id == id);
 
             if (entity == null)
                 return null;
+
+            await RequireOwnershipAsync(
+                userId, request.PropertyId, request.LeadId);
 
             entity.PropertyId = request.PropertyId;
             entity.LeadId = request.LeadId;
@@ -148,8 +209,8 @@ namespace REAL_ESTATE_CLEAN.Core.Application.Services
 
         public async Task<bool> DeleteAsync(int id)
         {
-            var entity = await _context
-                .Set<PropertyCustomerMatch>()
+            var userId = await RequireUserAsync();
+            var entity = await OwnedMatches(userId)
                 .FirstOrDefaultAsync(x => x.Id == id);
 
             if (entity == null)
@@ -169,10 +230,10 @@ namespace REAL_ESTATE_CLEAN.Core.Application.Services
                 int leadId,
                 int limit = 10)
         {
+            var userId = await RequireUserAsync();
             limit = NormalizeLimit(limit);
 
-            var rows = await _context
-                .Set<PropertyCustomerMatch>()
+            var rows = await OwnedMatches(userId)
                 .AsNoTracking()
                 .Where(x => x.LeadId == leadId)
                 .ToListAsync();
@@ -190,10 +251,10 @@ namespace REAL_ESTATE_CLEAN.Core.Application.Services
                 int propertyId,
                 int limit = 10)
         {
+            var userId = await RequireUserAsync();
             limit = NormalizeLimit(limit);
 
-            var rows = await _context
-                .Set<PropertyCustomerMatch>()
+            var rows = await OwnedMatches(userId)
                 .AsNoTracking()
                 .Where(x => x.PropertyId == propertyId)
                 .ToListAsync();

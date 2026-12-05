@@ -1,10 +1,20 @@
 @page "/lead-sms"
 
-@inject HttpClient Http
+@using REAL_ESTATE_CLEAN.Infrastructure.Auth
+@using REAL_ESTATE_CLEAN.Core.Application.Subscriptions
+@using System.Net.Http.Headers
+@using System.Net.Http.Json
+@inject CurrentUserService CurrentUser
+@inject FeatureAccessService Features
+@inject NavigationManager Navigation
 
 <h1>Lead SMS</h1>
 
-@if (smsList == null)
+@if (!string.IsNullOrEmpty(loadError))
+{
+    <p role="alert">@loadError</p>
+}
+else if (smsList == null)
 {
     <p>Yükleniyor...</p>
 }
@@ -43,11 +53,46 @@ else
     private List<SmsDto>? smsList;
 
 
+
+    private string? loadError;
+
     protected override async Task OnInitializedAsync()
     {
-        smsList = await Http.GetFromJsonAsync<List<SmsDto>>(
-            "api/lead-sms");
+        try
+        {
+            if (!CurrentUser.IsAuthenticated ||
+                CurrentUser.UserId is not int userId ||
+                userId <= 0 ||
+                string.IsNullOrWhiteSpace(CurrentUser.AccessToken))
+            {
+                loadError = "Lutfen giris yapiniz.";
+                return;
+            }
+
+            if (!await Features.CanAccessAsync(
+                userId, PackageFeature.AdvancedCrm))
+            {
+                loadError = "Standard veya ust paket gereklidir.";
+                return;
+            }
+
+            using var client = new HttpClient();
+
+            client.BaseAddress = new Uri(Navigation.BaseUri);
+
+            client.DefaultRequestHeaders.Authorization =
+                new AuthenticationHeaderValue(
+                    "Bearer", CurrentUser.AccessToken);
+
+            smsList = await client.GetFromJsonAsync<List<SmsDto>>(
+                "api/lead-sms");
+        }
+        catch
+        {
+            loadError = "CRM verileri yuklenemedi.";
+        }
     }
+
 
 
     public class SmsDto
