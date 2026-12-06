@@ -36,31 +36,25 @@ namespace REAL_ESTATE_CLEAN.Services.Ai
             List<PropertyMatchSalesAutomationDecisionDto>>
             GetDecisionsAsync(int limit = 50)
         {
-            var actionsTask =
-                _nextBestActionService
+            var actionsTask = await _nextBestActionService
                     .GetActionsAsync(100);
 
-            var analyticsTask =
-                _analyticsService
+            var analyticsTask = await _analyticsService
                     .GetAnalyticsAsync();
 
-            var optimizationTask =
-                _optimizationService
+            var optimizationTask = await _optimizationService
                     .GetOptimizationAsync();
 
-            await Task.WhenAll(
-                actionsTask,
-                analyticsTask,
-                optimizationTask);
+
 
             var actions =
-                await actionsTask;
+                actionsTask;
 
             var analytics =
-                await analyticsTask;
+                analyticsTask;
 
             var optimization =
-                await optimizationTask;
+                optimizationTask;
 
             return actions
                 .Select(action =>
@@ -86,33 +80,27 @@ namespace REAL_ESTATE_CLEAN.Services.Ai
                     nameof(matchId));
             }
 
-            var actionTask =
-                _nextBestActionService
+            var actionTask = await _nextBestActionService
                     .GetForMatchAsync(matchId);
 
-            var analyticsTask =
-                _analyticsService
+            var analyticsTask = await _analyticsService
                     .GetAnalyticsAsync();
 
-            var optimizationTask =
-                _optimizationService
+            var optimizationTask = await _optimizationService
                     .GetOptimizationAsync();
 
-            await Task.WhenAll(
-                actionTask,
-                analyticsTask,
-                optimizationTask);
+
 
             var action =
-                await actionTask;
+                actionTask;
 
             if (action == null)
                 return null;
 
             return CreateDecision(
                 action,
-                await analyticsTask,
-                await optimizationTask);
+                analyticsTask,
+                optimizationTask);
         }
 
         public async Task<
@@ -127,33 +115,27 @@ namespace REAL_ESTATE_CLEAN.Services.Ai
                     nameof(leadId));
             }
 
-            var actionsTask =
-                _nextBestActionService
+            var actionsTask = await _nextBestActionService
                     .GetForLeadAsync(
                         leadId,
                         100);
 
-            var analyticsTask =
-                _analyticsService
+            var analyticsTask = await _analyticsService
                     .GetAnalyticsAsync();
 
-            var optimizationTask =
-                _optimizationService
+            var optimizationTask = await _optimizationService
                     .GetOptimizationAsync();
 
-            await Task.WhenAll(
-                actionsTask,
-                analyticsTask,
-                optimizationTask);
+
 
             var actions =
-                await actionsTask;
+                actionsTask;
 
             var analytics =
-                await analyticsTask;
+                analyticsTask;
 
             var optimization =
-                await optimizationTask;
+                optimizationTask;
 
             return actions
                 .Select(action =>

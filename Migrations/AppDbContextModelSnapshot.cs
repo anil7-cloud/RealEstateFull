@@ -9174,6 +9174,47 @@ namespace REAL_ESTATE_CLEAN.Migrations
                     b.ToTable("PropertyMaintenanceSchedules");
                 });
 
+            modelBuilder.Entity("REAL_ESTATE_CLEAN.Core.Persistence.PropertyMatchSalesAutomationExecutionRecord", b =>
+                {
+                    b.Property<Guid>("ExecutionId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("LeadId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("MatchId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("PayloadJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("PropertyId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("ExecutionId");
+
+                    b.ToTable("PropertyMatchSalesAutomationExecutions");
+                });
+
             modelBuilder.Entity("REAL_ESTATE_CLEAN.Core.Persistence.PropertyMedia", b =>
                 {
                     b.Property<int>("Id")

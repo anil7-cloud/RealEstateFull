@@ -157,33 +157,12 @@ namespace REAL_ESTATE_CLEAN.Presentation.Api.Controllers
             ActionResult<PropertyMatchSalesAutomationExecutionDto>>
             Start(Guid executionId)
         {
-            var result =
-                await _service.StartAsync(
-                    executionId);
-
-            if (result == null)
+            return StatusCode(409, new
             {
-                return NotFound(new
-                {
-                    message =
-                        "Execution bulunamadı."
-                });
-            }
-
-            if (result.RequiresApproval &&
-                result.Status != "Executing")
-            {
-                return Conflict(new
-                {
-                    message =
-                        result.LastError,
-
-                    execution =
-                        result
-                });
-            }
-
-            return Ok(result);
+                message =
+                    "Legacy execution endpoint disabled. "
+                    + "Use the authorized automation workflow."
+            });
         }
 
         [HttpPost("{executionId:guid}/complete")]
@@ -193,21 +172,12 @@ namespace REAL_ESTATE_CLEAN.Presentation.Api.Controllers
                 Guid executionId,
                 [FromBody] CompleteExecutionRequest? request)
         {
-            var result =
-                await _service.CompleteAsync(
-                    executionId,
-                    request?.Result ?? string.Empty);
-
-            if (result == null)
+            return StatusCode(409, new
             {
-                return NotFound(new
-                {
-                    message =
-                        "Execution bulunamadı."
-                });
-            }
-
-            return Ok(result);
+                message =
+                    "Legacy execution endpoint disabled. "
+                    + "Use the authorized automation workflow."
+            });
         }
 
         [HttpPost("{executionId:guid}/fail")]
@@ -217,27 +187,12 @@ namespace REAL_ESTATE_CLEAN.Presentation.Api.Controllers
                 Guid executionId,
                 [FromBody] FailExecutionRequest? request)
         {
-            var error =
-                string.IsNullOrWhiteSpace(
-                    request?.Error)
-                    ? "Bilinmeyen otomasyon hatası."
-                    : request.Error;
-
-            var result =
-                await _service.FailAsync(
-                    executionId,
-                    error);
-
-            if (result == null)
+            return StatusCode(409, new
             {
-                return NotFound(new
-                {
-                    message =
-                        "Execution bulunamadı."
-                });
-            }
-
-            return Ok(result);
+                message =
+                    "Legacy execution endpoint disabled. "
+                    + "Use the authorized automation workflow."
+            });
         }
 
         [HttpPost("{executionId:guid}/retry")]

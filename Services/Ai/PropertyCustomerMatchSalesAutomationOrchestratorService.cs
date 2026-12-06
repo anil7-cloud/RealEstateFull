@@ -331,9 +331,25 @@ namespace REAL_ESTATE_CLEAN.Services.Ai
                 result.ExecutionStatus =
                     execution.Status;
 
-                if (decision.Decision ==
-                    "RequireApproval")
+                if (decision.Decision == "RequireApproval" ||
+                    decision.RequiresHumanApproval)
                 {
+                    var pending = await _executionService
+                        .RequireHumanApprovalAsync(
+                            execution.ExecutionId);
+
+                    if (pending == null ||
+                        pending.Status != "Pending" ||
+                        !pending.RequiresApproval)
+                    {
+                        result.Status = "NotStarted";
+                        result.Message =
+                            "Onay durumu guncellenemedi.";
+
+                        return result;
+                    }
+
+
                     result.Status =
                         "WaitingApproval";
 
@@ -346,69 +362,46 @@ namespace REAL_ESTATE_CLEAN.Services.Ai
                 if (decision.Decision ==
                     "AutoExecute")
                 {
-                    if (execution.RequiresApproval &&
-                        execution.Status == "Pending")
+                    if (execution.RequiresApproval ||
+                        !execution.AutoExecutable)
                     {
-                        execution =
-                            await _executionService
-                                .ApproveAsync(
-                                    execution.ExecutionId,
-                                    "AutomationOrchestrator");
-
-                        if (execution == null)
-                        {
-                            result.Status =
-                                "ApprovalFailed";
-
-                            result.Error =
-                                "Otomatik onay başarısız.";
-
-                            return result;
-                        }
+                        result.Status = "WaitingApproval";
+                        result.Message =
+                            "Insan onayi gereklidir.";
+                        return result;
                     }
 
-                    var started =
-                        await _executionService
-                            .StartAsync(
-                                execution.ExecutionId);
-
-                    if (started == null)
+                    if (execution.Action != decision.RecommendedAction ||
+                        execution.MatchId != decision.MatchId ||
+                        execution.LeadId != decision.LeadId ||
+                        execution.PropertyId != decision.PropertyId ||
+                        decision.RequiresHumanApproval ||
+                        !decision.CanAutoExecute ||
+                        (execution.Action != "FollowUp" &&
+                         execution.Action != "SuggestAlternative"))
                     {
-                        result.Status =
-                            "StartFailed";
-
-                        result.Error =
-                            "Execution başlatılamadı.";
+                        result.Status = "WaitingApproval";
+                        result.Message =
+                            "Aksiyon otomatik yurutmeye uygun degil.";
 
                         return result;
                     }
 
-                    result.ExecutionStatus =
-                        started.Status;
+                    var completed = await _executionService
+                        .ExecuteCrmTaskAsync(execution.ExecutionId);
 
-                    if (started.Status ==
-                        "Executing")
+                    if (completed == null ||
+                        completed.Status != "Completed")
                     {
-                        result.ExecutionStarted =
-                            true;
-
-                        result.Status =
-                            "Executing";
-
+                        result.Status = "WaitingExecution";
                         result.Message =
-                            "Satış otomasyonu başarıyla execution aşamasına geçirildi.";
-                    }
-                    else
-                    {
-                        result.Status =
-                            "NotStarted";
+                            "Aksiyon zamani veya onay bekleniyor.";
 
-                        result.Message =
-                            string.IsNullOrWhiteSpace(
-                                started.LastError)
-                                ? "Execution başlatılamadı."
-                                : started.LastError;
+                        return result;
                     }
+
+                    result.Status = "Completed";
+                    result.Message = completed.Result;
 
                     return result;
                 }

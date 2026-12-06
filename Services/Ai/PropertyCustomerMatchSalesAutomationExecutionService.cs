@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+using Microsoft.EntityFrameworkCore;
 
 namespace REAL_ESTATE_CLEAN.Services.Ai
 {
@@ -8,16 +8,52 @@ namespace REAL_ESTATE_CLEAN.Services.Ai
             PropertyCustomerMatchSalesAutomationService
                 _automationService;
 
-        private readonly ConcurrentDictionary<
-            Guid,
-            PropertyMatchSalesAutomationExecutionDto>
-                _executions = new();
+        private readonly
+            PropertyCustomerMatchSalesAutomationExecutionStore
+                _store;
+
+
+        private readonly
+            REAL_ESTATE_CLEAN.Core.Application.Services
+                .LeadTaskService _taskService;
+
+
+        internal Task<PropertyMatchSalesAutomationExecutionDto?>
+            RequireHumanApprovalAsync(Guid executionId)
+        {
+            return _store.UpdateAsync(executionId, execution =>
+            {
+                if (execution.Status != "Pending" &&
+                    execution.Status != "Approved")
+                    return false;
+
+                execution.RequiresApproval = true;
+                execution.AutoExecutable = false;
+                execution.Status = "Pending";
+                execution.ApprovedBy = string.Empty;
+                execution.ApprovedAt = null;
+
+                return true;
+            });
+        }
+
+        public Task<PropertyMatchSalesAutomationExecutionDto?>
+            ExecuteCrmTaskAsync(Guid executionId)
+        {
+            return _store.ExecuteCrmTaskAsync(
+                executionId, _taskService);
+        }
 
         public PropertyCustomerMatchSalesAutomationExecutionService(
             PropertyCustomerMatchSalesAutomationService
-                automationService)
+                automationService,
+            PropertyCustomerMatchSalesAutomationExecutionStore store,
+            REAL_ESTATE_CLEAN.Core.Application.Services
+                .LeadTaskService taskService)
         {
             _automationService = automationService;
+            _store = store;
+            _taskService = taskService;
         }
 
         public async Task<
@@ -25,47 +61,22 @@ namespace REAL_ESTATE_CLEAN.Services.Ai
             CreatePendingExecutionsAsync(
                 int limit = 50)
         {
-            var automations =
-                await _automationService
-                    .GetAutomationsAsync(
-                        NormalizeLimit(limit));
+
+            var automations = await _automationService
+                .GetAutomationsAsync(NormalizeLimit(limit));
 
             var result =
-                new List<
-                    PropertyMatchSalesAutomationExecutionDto>();
+                new List<PropertyMatchSalesAutomationExecutionDto>();
 
             foreach (var automation in automations)
             {
-                var existing =
-                    _executions.Values
-                        .FirstOrDefault(x =>
-                            x.MatchId == automation.MatchId &&
-                            x.Action == automation.Action &&
-                            x.Status != "Completed" &&
-                            x.Status != "Failed" &&
-                            x.Status != "Cancelled");
-
-                if (existing != null)
-                {
-                    result.Add(existing);
-                    continue;
-                }
-
-                var execution =
-                    CreateExecution(automation);
-
-                _executions[
-                    execution.ExecutionId] =
-                    execution;
-
-                result.Add(execution);
+                result.Add(await _store.CreateAsync(
+                    CreateExecution(automation)));
             }
 
             return result
-                .OrderByDescending(
-                    x => x.ExecutionScore)
-                .ThenBy(
-                    x => x.ScheduledAt)
+                .OrderByDescending(x => x.ExecutionScore)
+                .ThenBy(x => x.ScheduledAt)
                 .ToList();
         }
 
@@ -73,15 +84,8 @@ namespace REAL_ESTATE_CLEAN.Services.Ai
             List<PropertyMatchSalesAutomationExecutionDto>>
             GetExecutionsAsync()
         {
-            var result =
-                _executions.Values
-                    .OrderByDescending(
-                        x => x.ExecutionScore)
-                    .ThenBy(
-                        x => x.ScheduledAt)
-                    .ToList();
 
-            return Task.FromResult(result);
+            return _store.GetAllAsync();
         }
 
         public Task<
@@ -89,11 +93,8 @@ namespace REAL_ESTATE_CLEAN.Services.Ai
             GetExecutionAsync(
                 Guid executionId)
         {
-            _executions.TryGetValue(
-                executionId,
-                out var execution);
 
-            return Task.FromResult(execution);
+            return _store.GetAsync(executionId);
         }
 
         public async Task<
@@ -101,78 +102,45 @@ namespace REAL_ESTATE_CLEAN.Services.Ai
             CreateForMatchAsync(
                 int matchId)
         {
-            if (matchId <= 0)
-            {
-                throw new ArgumentOutOfRangeException(
-                    nameof(matchId));
-            }
 
-            var automation =
-                await _automationService
-                    .GetForMatchAsync(matchId);
+            if (matchId <= 0)
+                throw new ArgumentOutOfRangeException(nameof(matchId));
+
+            var automation = await _automationService
+                .GetForMatchAsync(matchId);
 
             if (automation == null)
                 return null;
 
-            var existing =
-                _executions.Values
-                    .FirstOrDefault(x =>
-                        x.MatchId == matchId &&
-                        x.Action == automation.Action &&
-                        x.Status != "Completed" &&
-                        x.Status != "Failed" &&
-                        x.Status != "Cancelled");
-
-            if (existing != null)
-                return existing;
-
-            var execution =
-                CreateExecution(automation);
-
-            _executions[
-                execution.ExecutionId] =
-                execution;
-
-            return execution;
+            return await _store.CreateAsync(
+                CreateExecution(automation));
         }
 
-        public Task<
+        public async Task<
             PropertyMatchSalesAutomationExecutionDto?>
             ApproveAsync(
                 Guid executionId,
                 string approvedBy = "System")
         {
-            if (!_executions.TryGetValue(
-                executionId,
-                out var execution))
+
+            var verifiedActor = await _store.GetVerifiedActorAsync();
+
+            return await _store.UpdateAsync(executionId, execution =>
             {
-                return Task.FromResult<
-                    PropertyMatchSalesAutomationExecutionDto?>(
-                        null);
-            }
+                if (execution.Status != "Pending")
+                    return false;
 
-            if (execution.Status != "Pending")
-            {
-                return Task.FromResult<
-                    PropertyMatchSalesAutomationExecutionDto?>(
-                        execution);
-            }
+                if (string.IsNullOrWhiteSpace(approvedBy) ||
+                    approvedBy == "System" ||
+                    approvedBy == "AutomationOrchestrator")
+                    return false;
 
-            execution.Status =
-                "Approved";
+                execution.Status = "Approved";
+                execution.ApprovedBy = verifiedActor;
+                execution.ApprovedAt = DateTime.UtcNow;
 
-            execution.ApprovedBy =
-                approvedBy;
-
-            execution.ApprovedAt =
-                DateTime.UtcNow;
-
-            execution.UpdatedAt =
-                DateTime.UtcNow;
-
-            return Task.FromResult<
-                PropertyMatchSalesAutomationExecutionDto?>(
-                    execution);
+                return true;
+            });
         }
 
         public Task<
@@ -180,55 +148,9 @@ namespace REAL_ESTATE_CLEAN.Services.Ai
             StartAsync(
                 Guid executionId)
         {
-            if (!_executions.TryGetValue(
-                executionId,
-                out var execution))
-            {
-                return Task.FromResult<
-                    PropertyMatchSalesAutomationExecutionDto?>(
-                        null);
-            }
-
-            if (execution.RequiresApproval &&
-                execution.Status != "Approved")
-            {
-                execution.LastError =
-                    "Bu otomasyon çalıştırılmadan önce onaylanmalıdır.";
-
-                execution.UpdatedAt =
-                    DateTime.UtcNow;
-
-                return Task.FromResult<
-                    PropertyMatchSalesAutomationExecutionDto?>(
-                        execution);
-            }
-
-            if (!execution.RequiresApproval &&
-                execution.Status != "Pending" &&
-                execution.Status != "Approved")
-            {
-                return Task.FromResult<
-                    PropertyMatchSalesAutomationExecutionDto?>(
-                        execution);
-            }
-
-            execution.Status =
-                "Executing";
-
-            execution.StartedAt =
-                DateTime.UtcNow;
-
-            execution.AttemptCount++;
-
-            execution.LastError =
-                string.Empty;
-
-            execution.UpdatedAt =
-                DateTime.UtcNow;
-
-            return Task.FromResult<
-                PropertyMatchSalesAutomationExecutionDto?>(
-                    execution);
+            throw new InvalidOperationException(
+                "Legacy execution transition disabled. "
+                + "Use the transactional action handler.");
         }
 
         public Task<
@@ -237,37 +159,9 @@ namespace REAL_ESTATE_CLEAN.Services.Ai
                 Guid executionId,
                 string result = "")
         {
-            if (!_executions.TryGetValue(
-                executionId,
-                out var execution))
-            {
-                return Task.FromResult<
-                    PropertyMatchSalesAutomationExecutionDto?>(
-                        null);
-            }
-
-            if (execution.Status != "Executing")
-            {
-                return Task.FromResult<
-                    PropertyMatchSalesAutomationExecutionDto?>(
-                        execution);
-            }
-
-            execution.Status =
-                "Completed";
-
-            execution.Result =
-                result;
-
-            execution.CompletedAt =
-                DateTime.UtcNow;
-
-            execution.UpdatedAt =
-                DateTime.UtcNow;
-
-            return Task.FromResult<
-                PropertyMatchSalesAutomationExecutionDto?>(
-                    execution);
+            throw new InvalidOperationException(
+                "Legacy execution transition disabled. "
+                + "Use the transactional action handler.");
         }
 
         public Task<
@@ -276,39 +170,9 @@ namespace REAL_ESTATE_CLEAN.Services.Ai
                 Guid executionId,
                 string error)
         {
-            if (!_executions.TryGetValue(
-                executionId,
-                out var execution))
-            {
-                return Task.FromResult<
-                    PropertyMatchSalesAutomationExecutionDto?>(
-                        null);
-            }
-
-            if (execution.Status != "Executing")
-            {
-                return Task.FromResult<
-                    PropertyMatchSalesAutomationExecutionDto?>(
-                        execution);
-            }
-
-            execution.Status =
-                "Failed";
-
-            execution.LastError =
-                string.IsNullOrWhiteSpace(error)
-                    ? "Bilinmeyen otomasyon hatası."
-                    : error;
-
-            execution.FailedAt =
-                DateTime.UtcNow;
-
-            execution.UpdatedAt =
-                DateTime.UtcNow;
-
-            return Task.FromResult<
-                PropertyMatchSalesAutomationExecutionDto?>(
-                    execution);
+            throw new InvalidOperationException(
+                "Legacy execution transition disabled. "
+                + "Use the transactional action handler.");
         }
 
         public Task<
@@ -317,37 +181,20 @@ namespace REAL_ESTATE_CLEAN.Services.Ai
                 Guid executionId,
                 string reason = "")
         {
-            if (!_executions.TryGetValue(
-                executionId,
-                out var execution))
+
+            return _store.UpdateAsync(executionId, execution =>
             {
-                return Task.FromResult<
-                    PropertyMatchSalesAutomationExecutionDto?>(
-                        null);
-            }
+                if (execution.Status != "Pending" &&
+                    execution.Status != "Approved" &&
+                    execution.Status != "Failed")
+                    return false;
 
-            if (execution.Status == "Completed")
-            {
-                return Task.FromResult<
-                    PropertyMatchSalesAutomationExecutionDto?>(
-                        execution);
-            }
+                execution.Status = "Cancelled";
+                execution.Result = reason;
+                execution.CancelledAt = DateTime.UtcNow;
 
-            execution.Status =
-                "Cancelled";
-
-            execution.Result =
-                reason;
-
-            execution.CancelledAt =
-                DateTime.UtcNow;
-
-            execution.UpdatedAt =
-                DateTime.UtcNow;
-
-            return Task.FromResult<
-                PropertyMatchSalesAutomationExecutionDto?>(
-                    execution);
+                return true;
+            });
         }
 
         public Task<
@@ -355,41 +202,24 @@ namespace REAL_ESTATE_CLEAN.Services.Ai
             RetryAsync(
                 Guid executionId)
         {
-            if (!_executions.TryGetValue(
-                executionId,
-                out var execution))
+
+            return _store.UpdateAsync(executionId, execution =>
             {
-                return Task.FromResult<
-                    PropertyMatchSalesAutomationExecutionDto?>(
-                        null);
-            }
+                if (execution.Status != "Failed")
+                    return false;
 
-            if (execution.Status != "Failed")
-            {
-                return Task.FromResult<
-                    PropertyMatchSalesAutomationExecutionDto?>(
-                        execution);
-            }
+                execution.Status =
+                    execution.ApprovedAt.HasValue &&
+                    !string.IsNullOrWhiteSpace(execution.ApprovedBy)
+                        ? "Approved"
+                        : "Pending";
 
-            execution.Status =
-                execution.RequiresApproval &&
-                execution.ApprovedAt.HasValue &&
-                !string.IsNullOrWhiteSpace(execution.ApprovedBy)
-                    ? "Approved"
-                    : "Pending";
+                execution.LastError = string.Empty;
+                execution.FailedAt = null;
+                execution.StartedAt = null;
 
-            execution.LastError =
-                string.Empty;
-
-            execution.FailedAt =
-                null;
-
-            execution.UpdatedAt =
-                DateTime.UtcNow;
-
-            return Task.FromResult<
-                PropertyMatchSalesAutomationExecutionDto?>(
-                    execution);
+                return true;
+            });
         }
 
         public async Task<

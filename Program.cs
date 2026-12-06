@@ -215,6 +215,10 @@ builder.Services.AddScoped<
 builder.Services.AddScoped<
     REAL_ESTATE_CLEAN.Services.Ai.PropertyCustomerMatchSalesAutomationExecutionService>();
 
+builder.Services.AddScoped<
+    REAL_ESTATE_CLEAN.Services.Ai.PropertyCustomerMatchSalesAutomationExecutionStore>();
+
+
 
 builder.Services.AddScoped<
     REAL_ESTATE_CLEAN.Services.Ai.PropertyCustomerMatchSalesNextBestActionService>();

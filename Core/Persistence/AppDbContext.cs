@@ -5,6 +5,12 @@ namespace REAL_ESTATE_CLEAN.Core.Persistence;
 public class AppDbContext : DbContext
 {
 
+    public DbSet<PropertyMatchSalesAutomationExecutionRecord>
+        PropertyMatchSalesAutomationExecutions
+        => Set<PropertyMatchSalesAutomationExecutionRecord>();
+
+
+
     public DbSet<
         REAL_ESTATE_CLEAN.Core.Domain.Entities.PropertyVirtualTour>
         PropertyVirtualTours { get; set; } = null!;

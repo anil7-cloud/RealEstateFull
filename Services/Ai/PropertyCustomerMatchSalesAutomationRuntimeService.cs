@@ -100,182 +100,40 @@ namespace REAL_ESTATE_CLEAN.Services.Ai
                     await GetRequiredExecutionAsync(
                         runtime.ExecutionId);
 
-                if (current.RequiresApproval)
+                if ((current.RequiresApproval ||
+                     !current.AutoExecutable) &&
+                    (current.Status != "Approved" ||
+                     !current.ApprovedAt.HasValue ||
+                     string.IsNullOrWhiteSpace(current.ApprovedBy)))
                 {
-                    runtime.CurrentStage =
-                        "Approval";
+                    runtime.Status = "AwaitingApproval";
+                    runtime.CurrentStage = "Approval";
+                    runtime.Successful = false;
 
-                    if (!request.RequireApproval)
+                    return Finish(runtime, stopwatch);
+                }
+
+                runtime.Status = current.Status;
+                runtime.CurrentStage = "WaitingExecution";
+                runtime.Successful = false;
+
+                if (request.ExecuteImmediately)
+                {
+                    if (current.Status == "Completed")
                     {
-                        runtime.Status =
-                            "AwaitingApproval";
+                        runtime.Status = "Completed";
+                        runtime.ExecutionCompleted = true;
+                        runtime.Successful = true;
 
-                        runtime.Successful =
-                            false;
-
-                        if (request.PersistAudit)
-                        {
-                            await WriteAuditAsync(
-                                request,
-                                runtime,
-                                current,
-                                "ApprovalRequired",
-                                "Pending",
-                                true);
-                        }
-
-                        return Finish(
-                            runtime,
-                            stopwatch);
+                        return Finish(runtime, stopwatch);
                     }
 
-                    await AddStageAsync(
-                        runtime,
-                        "Approval",
-                        async () =>
-                        {
-                            var approved =
-                                await _executionService
-                                    .ApproveAsync(
-                                        current.ExecutionId,
-                                        request.Actor);
-
-                            if (approved == null)
-                            {
-                                throw new InvalidOperationException(
-                                    "Execution onaylanamadı.");
-                            }
-
-                            if (approved.Status != "Approved")
-                            {
-                                throw new InvalidOperationException(
-                                    $"Beklenmeyen approval status: {approved.Status}");
-                            }
-
-                            if (request.PersistAudit)
-                            {
-                                await WriteAuditAsync(
-                                    request,
-                                    runtime,
-                                    approved,
-                                    "ExecutionApproved",
-                                    approved.Status,
-                                    true);
-                            }
-                        });
+                    runtime.Status = "AwaitingDecision";
+                    runtime.ErrorMessage =
+                        "Aksiyon karar servisi uzerinden yurutulmelidir.";
                 }
 
-                if (!request.ExecuteImmediately)
-                {
-                    runtime.Status =
-                        current.RequiresApproval
-                            ? "Approved"
-                            : "Pending";
-
-                    runtime.Successful =
-                        true;
-
-                    runtime.CurrentStage =
-                        "WaitingExecution";
-
-                    return Finish(
-                        runtime,
-                        stopwatch);
-                }
-
-                await AddStageAsync(
-                    runtime,
-                    "StartExecution",
-                    async () =>
-                    {
-                        var started =
-                            await _executionService
-                                .StartAsync(
-                                    runtime.ExecutionId!.Value);
-
-                        if (started == null)
-                        {
-                            throw new InvalidOperationException(
-                                "Execution başlatılamadı.");
-                        }
-
-                        if (started.Status != "Executing")
-                        {
-                            throw new InvalidOperationException(
-                                string.IsNullOrWhiteSpace(
-                                    started.LastError)
-                                    ? $"Execution başlatılamadı. Status: {started.Status}"
-                                    : started.LastError);
-                        }
-
-                        runtime.ExecutionStarted =
-                            true;
-
-                        if (request.PersistAudit)
-                        {
-                            await WriteAuditAsync(
-                                request,
-                                runtime,
-                                started,
-                                "ExecutionStarted",
-                                started.Status,
-                                true);
-                        }
-                    });
-
-                await AddStageAsync(
-                    runtime,
-                    "CompleteExecution",
-                    async () =>
-                    {
-                        var completed =
-                            await _executionService
-                                .CompleteAsync(
-                                    runtime.ExecutionId!.Value,
-                                    "Runtime execution completed successfully.");
-
-                        if (completed == null)
-                        {
-                            throw new InvalidOperationException(
-                                "Execution tamamlanamadı.");
-                        }
-
-                        if (completed.Status != "Completed")
-                        {
-                            throw new InvalidOperationException(
-                                $"Execution Completed durumuna geçemedi. Status: {completed.Status}");
-                        }
-
-                        runtime.ExecutionCompleted =
-                            true;
-
-                        if (request.PersistAudit)
-                        {
-                            await WriteAuditAsync(
-                                request,
-                                runtime,
-                                completed,
-                                "ExecutionCompleted",
-                                completed.Status,
-                                true);
-
-                            runtime.AuditPersisted =
-                                true;
-                        }
-                    });
-
-                runtime.Status =
-                    "Completed";
-
-                runtime.CurrentStage =
-                    "Completed";
-
-                runtime.Successful =
-                    true;
-
-                return Finish(
-                    runtime,
-                    stopwatch);
+                return Finish(runtime, stopwatch);
             }
             catch (Exception ex)
             {
@@ -294,34 +152,7 @@ namespace REAL_ESTATE_CLEAN.Services.Ai
                 runtime.ErrorMessage =
                     ex.Message;
 
-                if (runtime.ExecutionId.HasValue)
-                {
-                    try
-                    {
-                        var failed =
-                            await _executionService
-                                .FailAsync(
-                                    runtime.ExecutionId.Value,
-                                    ex.Message);
 
-                        if (request.PersistAudit &&
-                            failed != null)
-                        {
-                            await WriteAuditAsync(
-                                request,
-                                runtime,
-                                failed,
-                                "ExecutionFailed",
-                                "Failed",
-                                false,
-                                ex);
-                        }
-                    }
-                    catch
-                    {
-                        // Runtime'ın asıl hatasını koru.
-                    }
-                }
 
                 return Finish(
                     runtime,
