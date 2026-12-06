@@ -814,6 +814,48 @@ app.MapControllers()
         }
     });
 
+
+app.MapGet("/sitemap.xml", async (
+    AppDbContext db,
+    CancellationToken cancellationToken) =>
+{
+    const string baseUrl =
+        "https://realestatefull.onrender.com";
+
+    var propertyIds = await db.Properties
+        .AsNoTracking()
+        .Where(x => x.IsActive)
+        .OrderBy(x => x.Id)
+        .Select(x => x.Id)
+        .ToListAsync(cancellationToken);
+
+    System.Xml.Linq.XNamespace ns =
+        "http://www.sitemaps.org/schemas/sitemap/0.9";
+
+    var root = new System.Xml.Linq.XElement(ns + "urlset");
+
+    var publicPaths = new[] { "/", "/search", "/packages" };
+
+    foreach (var route in publicPaths)
+    {
+        root.Add(new System.Xml.Linq.XElement(ns + "url",
+            new System.Xml.Linq.XElement(ns + "loc",
+                baseUrl + route)));
+    }
+
+    foreach (var id in propertyIds)
+    {
+        root.Add(new System.Xml.Linq.XElement(ns + "url",
+            new System.Xml.Linq.XElement(ns + "loc",
+                $"{baseUrl}/properties/{id}")));
+    }
+
+    return Results.Text(
+        root.ToString(),
+        "application/xml",
+        System.Text.Encoding.UTF8);
+}).AllowAnonymous();
+
 app.MapFallbackToPage("/_Host");
 
 

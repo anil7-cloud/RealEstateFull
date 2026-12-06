@@ -7,13 +7,18 @@ public sealed class PropertyPublicationService
 {
     private readonly AppDbContext _db;
     private readonly PropertyQuotaService _quota;
+    private readonly FeatureAccessService _features;
+
 
     public PropertyPublicationService(
         AppDbContext db,
-        PropertyQuotaService quota)
+        PropertyQuotaService quota,
+        FeatureAccessService features)
     {
         _db = db;
         _quota = quota;
+        _features = features;
+
     }
 
     public async Task<Property> PublishAsync(
@@ -43,6 +48,14 @@ public sealed class PropertyPublicationService
 
         try
         {
+            if (property.IsPremium &&
+                !await _features.CanAccessAsync(
+                    userId, PackageFeature.VirtualTour))
+            {
+                throw new InvalidOperationException(
+                    "Premium ilan özelliği Premium pakete özeldir.");
+            }
+
             var quota = await _quota.GetQuotaAsync(userId);
 
             if (!quota.CanPublish)

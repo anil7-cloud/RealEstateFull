@@ -11,6 +11,9 @@
 @inject CurrentUserService CurrentUser
 @inject NavigationManager Nav
 @inject AppDbContext Db
+@inject REAL_ESTATE_CLEAN.Core.Application.Subscriptions.FeatureAccessService Features
+@inject Microsoft.AspNetCore.Hosting.IWebHostEnvironment HostingEnvironment
+
 
 <h1>✏️ İlan Düzenle</h1>
 
@@ -674,106 +677,135 @@ private IBrowserFile? imageFile;
         IBrowserFile file,
         string mediaType)
     {
+        if (uploading)
+            return;
+
         error = "";
         success = "";
 
-        if (file.Size > 50 * 1024 * 1024)
+        if (!CurrentUser.IsAuthenticated ||
+            CurrentUser.UserId is not int userId ||
+            userId <= 0)
         {
-            error =
-                "Dosya 50 MB'dan büyük olamaz.";
-
+            error = "Lütfen giriş yapınız.";
             return;
         }
 
-        var extension =
-            Path.GetExtension(file.Name)
-                .ToLowerInvariant();
+        if (mediaType != "Panorama360")
+        {
+            error = "Geçersiz medya türü.";
+            return;
+        }
+
+        const long maxSize = 50L * 1024 * 1024;
+
+        if (file.Size <= 0 || file.Size > maxSize)
+        {
+            error = "Geçersiz dosya boyutu.";
+            return;
+        }
+
+        var extension = Path.GetExtension(file.Name)
+            .ToLowerInvariant();
 
         if (extension != ".jpg" &&
             extension != ".jpeg" &&
             extension != ".png" &&
             extension != ".webp")
         {
-            error =
-                "Geçersiz görsel formatı.";
-
+            error = "Geçersiz görsel formatı.";
             return;
         }
 
+        uploading = true;
+
+        string? filePath = null;
+        PropertyMedia? record = null;
+        bool created = false;
+        bool saved = false;
+
         try
         {
-            uploading = true;
+            if (!await Db.Properties.AsNoTracking().AnyAsync(
+                x => x.Id == Id && x.AppUserId == userId))
+            {
+                error = "Bu ilanı düzenleme yetkiniz yok.";
+                return;
+            }
 
-            var folderName =
-                mediaType == "Panorama360"
-                    ? "360"
-                    : "images";
+            if (!await Features.CanAccessAsync(
+                userId,
+                REAL_ESTATE_CLEAN.Core.Application.Subscriptions.PackageFeature.VirtualTour))
+            {
+                error = "360 derece sanal tur Premium pakete özeldir.";
+                return;
+            }
 
-            var folder = Path.Combine(
-                Environment.CurrentDirectory,
-                "wwwroot",
-                "uploads",
-                "properties",
-                Id.ToString(),
-                folderName);
+            var fileName = $"{Guid.NewGuid():N}{extension}";
+            var url = $"/uploads/properties/{Id}/360/{fileName}";
 
-            Directory.CreateDirectory(folder);
+            Directory.CreateDirectory(
+                REAL_ESTATE_CLEAN.Infrastructure.Storage
+                    .ProtectedMediaStorage.GetRoot(HostingEnvironment));
 
-            var fileName =
-                $"{Guid.NewGuid():N}{extension}";
+            filePath = REAL_ESTATE_CLEAN.Infrastructure.Storage
+                .PropertyMediaPathResolver.Resolve(
+                    HostingEnvironment, Id, mediaType, url);
 
-            var filePath =
-                Path.Combine(
-                    folder,
-                    fileName);
+            Directory.CreateDirectory(
+                Path.GetDirectoryName(filePath)!);
 
-            await using var stream =
-                new FileStream(
-                    filePath,
-                    FileMode.Create);
+            filePath = REAL_ESTATE_CLEAN.Infrastructure.Storage
+                .PropertyMediaPathResolver.Resolve(
+                    HostingEnvironment, Id, mediaType, url);
 
-            await file
-                .OpenReadStream(
-                    50 * 1024 * 1024)
-                .CopyToAsync(stream);
+            await using (var stream = new FileStream(
+                filePath, FileMode.CreateNew))
+            {
+                created = true;
 
-            var url =
-                $"/uploads/properties/{Id}/{folderName}/{fileName}";
+                await using var input = file.OpenReadStream(maxSize);
+                await input.CopyToAsync(stream);
+            }
 
-            var propertyMedia =
-                new PropertyMedia
-                {
-                    PropertyId = Id,
-                    MediaType = mediaType,
-                    MediaUrl = url,
-                    IsPrimary =
-                        mediaType == "Image" &&
-                        !media.Any(x =>
-                            x.MediaType == "Image" &&
-                            x.IsPrimary),
-                    DisplayOrder =
-                        media.Count,
-                    OriginalFileName = file.Name,
-                    ContentType = file.ContentType,
-                    SizeBytes = file.Size
-                };
+            record = new PropertyMedia
+            {
+                PropertyId = Id,
+                MediaType = "Panorama360",
+                MediaUrl = url,
+                IsPrimary = false,
+                DisplayOrder = media.Count,
+                OriginalFileName = Path.GetFileName(file.Name),
+                ContentType = file.ContentType,
+                SizeBytes = file.Size
+            };
 
-            Db.PropertyMedia.Add(propertyMedia);
-
+            Db.PropertyMedia.Add(record);
             await Db.SaveChangesAsync();
+
+            saved = true;
 
             await LoadMedia();
 
-            success =
-                mediaType == "Panorama360"
-                    ? "360° görsel başarıyla yüklendi."
-                    : "Fotoğraf başarıyla yüklendi.";
+            success = "360 derece görsel başarıyla yüklendi.";
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            error =
-                "Medya yükleme hatası: " +
-                ex.Message;
+            if (!saved)
+            {
+                if (record is not null)
+                    Db.Entry(record).State = EntityState.Detached;
+
+                if (created && filePath is not null)
+                {
+                    try { File.Delete(filePath); }
+                    catch { }
+                }
+            }
+
+            error = saved
+                ? "Görsel kaydedildi ancak liste yenilenemedi."
+                : "Medya yüklenemedi.";
         }
         finally
         {

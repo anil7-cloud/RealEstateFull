@@ -1,0 +1,17 @@
+User-agent: *
+Allow: /
+Disallow: /admin/
+Disallow: /api/
+Disallow: /customers
+Disallow: /dashboard
+Disallow: /chat
+Disallow: /notifications
+Disallow: /favorites
+Disallow: /properties/edit/
+Disallow: /add-property
+Disallow: /lead-
+Disallow: /payment
+Disallow: /seller-dashboard
+Disallow: /property-statistics
+
+Sitemap: https://realestatefull.onrender.com/sitemap.xml

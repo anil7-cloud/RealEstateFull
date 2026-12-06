@@ -5,6 +5,7 @@
 @inject CurrentUserService CurrentUser
 @using Microsoft.AspNetCore.Components.Forms
 @page "/add-property"
+@inject REAL_ESTATE_CLEAN.Core.Application.Subscriptions.FeatureAccessService PanoramaFeatures
 
 @using REAL_ESTATE_CLEAN.Core.Persistence
 @using Microsoft.EntityFrameworkCore
@@ -193,7 +194,17 @@
              */
             if (panoramaFile is not null)
             {
-                if (panoramaFile.Size > 50 * 1024 * 1024)
+                if (CurrentUser.UserId is not int panoramaUserId ||
+                    !await PanoramaFeatures.CanAccessAsync(
+                        panoramaUserId,
+                        REAL_ESTATE_CLEAN.Core.Application.Subscriptions.PackageFeature.VirtualTour))
+                {
+                    throw new InvalidOperationException(
+                        "360 derece görsel Premium pakete özeldir.");
+                }
+
+                if (panoramaFile.Size <= 0 ||
+                    panoramaFile.Size > 50 * 1024 * 1024)
                 {
                     throw new InvalidOperationException(
                         "360° görsel 50 MB'dan büyük olamaz.");
@@ -251,7 +262,7 @@
                     MediaUrl = panoramaUrl,
                     IsPrimary = false,
                     DisplayOrder = 0,
-                    OriginalFileName = panoramaFile.Name,
+                    OriginalFileName = Path.GetFileName(panoramaFile.Name),
                     ContentType = panoramaFile.ContentType,
                     SizeBytes = panoramaFile.Size
                 };

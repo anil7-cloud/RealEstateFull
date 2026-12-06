@@ -9,6 +9,8 @@ public class PropertyService
 {
     private readonly AppDbContext _context;
     private readonly PropertyPublicationService _publicationService;
+    private readonly FeatureAccessService _features;
+
     private readonly SavedSearchService _savedSearchService;
     private readonly NotificationService _notificationService;
     private readonly SpamProtectionService _spamProtectionService;
@@ -18,13 +20,16 @@ public class PropertyService
         SavedSearchService savedSearchService,
         NotificationService notificationService,
         SpamProtectionService spamProtectionService,
-        PropertyPublicationService publicationService)
+        PropertyPublicationService publicationService,
+        FeatureAccessService features)
     {
         _context = context;
         _savedSearchService = savedSearchService;
         _notificationService = notificationService;
         _spamProtectionService = spamProtectionService;
         _publicationService = publicationService;
+        _features = features;
+
     }
 
     private IQueryable<PropertyDto> BuildQuery()
@@ -428,6 +433,13 @@ public class PropertyService
 
         if (property is null)
             return false;
+
+        if (isPremium &&
+            !await _features.CanAccessAsync(
+                userId, PackageFeature.VirtualTour))
+        {
+            return false;
+        }
 
         property.Title = title.Trim();
         property.Location = location.Trim();

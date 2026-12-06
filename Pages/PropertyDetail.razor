@@ -13,7 +13,35 @@
 @inject IJSRuntime JS
 @inject AppDbContext Db
 
-<PageTitle>İlan Detayı</PageTitle>
+@if (!loading && property is not null && string.IsNullOrWhiteSpace(errorMessage))
+{
+    <PageTitle>@($"{property.Title} | {property.City} | Estarelq")</PageTitle>
+
+    <HeadContent>
+        <meta name="description"
+              content="@($"{property.Title} - {property.City}, {property.Location}. Fiyat: {property.Price:N0} TL. Estarelq emlak ilanları.")" />
+
+        <link rel="canonical"
+              href="@($"https://realestatefull.onrender.com/properties/{Id}")" />
+
+        <meta property="og:title"
+              content="@($"{property.Title} | Estarelq")" />
+
+        <meta property="og:description"
+              content="@($"{property.City} - {property.Location} | {property.Price:N0} TL")" />
+
+        <meta property="og:url"
+              content="@($"https://realestatefull.onrender.com/properties/{Id}")" />
+    </HeadContent>
+}
+else
+{
+    <PageTitle>İlan Detayı | Estarelq</PageTitle>
+
+    <HeadContent>
+        <meta name="robots" content="noindex" />
+    </HeadContent>
+}
 
 <div class="container mt-4">
 
