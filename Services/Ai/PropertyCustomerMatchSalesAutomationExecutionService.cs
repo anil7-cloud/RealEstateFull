@@ -285,6 +285,13 @@ namespace REAL_ESTATE_CLEAN.Services.Ai
                         null);
             }
 
+            if (execution.Status != "Executing")
+            {
+                return Task.FromResult<
+                    PropertyMatchSalesAutomationExecutionDto?>(
+                        execution);
+            }
+
             execution.Status =
                 "Failed";
 
@@ -365,7 +372,9 @@ namespace REAL_ESTATE_CLEAN.Services.Ai
             }
 
             execution.Status =
-                execution.RequiresApproval
+                execution.RequiresApproval &&
+                execution.ApprovedAt.HasValue &&
+                !string.IsNullOrWhiteSpace(execution.ApprovedBy)
                     ? "Approved"
                     : "Pending";
 
