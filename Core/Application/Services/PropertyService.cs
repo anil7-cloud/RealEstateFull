@@ -426,6 +426,16 @@ public class PropertyService
         decimal price,
         bool isPremium)
     {
+        if (propertyId <= 0 ||
+            userId <= 0 ||
+            string.IsNullOrWhiteSpace(title) ||
+            string.IsNullOrWhiteSpace(location) ||
+            string.IsNullOrWhiteSpace(city) ||
+            price <= 0)
+        {
+            return false;
+        }
+
         var property = await _context.Properties
             .FirstOrDefaultAsync(x =>
                 x.Id == propertyId &&
