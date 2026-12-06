@@ -31,7 +31,7 @@ public class PropertyStatisticsService
 
                 MessageCount = 0
             })
-            .OrderByDescending(x => x.TotalInteractions)
+            .OrderByDescending(x => x.ViewCount + x.FavoriteCount + x.MessageCount)
             .ToListAsync();
     }
 
