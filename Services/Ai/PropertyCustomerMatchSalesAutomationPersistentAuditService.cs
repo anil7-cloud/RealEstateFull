@@ -167,31 +167,23 @@ namespace REAL_ESTATE_CLEAN.Services.Ai
             var now =
                 DateTime.UtcNow;
 
-            var totalTask =
-                _repository.CountAsync();
+            var totalTask = await _repository.CountAsync();
 
-            var failuresTask =
-                _repository.CountFailuresAsync();
+            var failuresTask = await _repository.CountFailuresAsync();
 
-            var lastHourTask =
-                _repository.CountSinceAsync(
+            var lastHourTask = await _repository.CountSinceAsync(
                     now.AddHours(-1));
 
-            var last24HoursTask =
-                _repository.CountSinceAsync(
+            var last24HoursTask = await _repository.CountSinceAsync(
                     now.AddHours(-24));
 
-            await Task.WhenAll(
-                totalTask,
-                failuresTask,
-                lastHourTask,
-                last24HoursTask);
+
 
             var total =
-                await totalTask;
+                totalTask;
 
             var failures =
-                await failuresTask;
+                failuresTask;
 
             return new
                 PropertyMatchSalesAutomationPersistentAuditSummaryDto
@@ -208,10 +200,10 @@ namespace REAL_ESTATE_CLEAN.Services.Ai
                         total - failures),
 
                 LastHour =
-                    await lastHourTask,
+                    lastHourTask,
 
                 Last24Hours =
-                    await last24HoursTask,
+                    last24HoursTask,
 
                 FailureRate =
                     Percentage(

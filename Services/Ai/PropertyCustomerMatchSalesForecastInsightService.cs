@@ -14,18 +14,14 @@ namespace REAL_ESTATE_CLEAN.Services.Ai
         public async Task<PropertyMatchSalesForecastInsightDto>
             GetInsightAsync()
         {
-            var forecastTask =
-                _forecastService.GetForecastAsync();
+            var forecastTask = await _forecastService.GetForecastAsync();
 
-            var itemsTask =
-                _forecastService.GetForecastItemsAsync(100);
+            var itemsTask = await _forecastService.GetForecastItemsAsync(100);
 
-            await Task.WhenAll(
-                forecastTask,
-                itemsTask);
 
-            var forecast = await forecastTask;
-            var items = await itemsTask;
+
+            var forecast = forecastTask;
+            var items = itemsTask;
 
             var opportunities = items
                 .Where(x => x.ForecastScore >= 70)

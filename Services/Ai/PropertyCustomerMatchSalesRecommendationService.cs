@@ -29,28 +29,22 @@ namespace REAL_ESTATE_CLEAN.Services.Ai
         {
             limit = NormalizeLimit(limit);
 
-            var predictionsTask =
-                _predictionService.GetPredictionsAsync(100);
+            var predictionsTask = await _predictionService.GetPredictionsAsync(100);
 
-            var risksTask =
-                _riskService.GetRisksAsync(100);
+            var risksTask = await _riskService.GetRisksAsync(100);
 
-            var forecastTask =
-                _forecastService.GetForecastItemsAsync(100);
+            var forecastTask = await _forecastService.GetForecastItemsAsync(100);
 
-            await Task.WhenAll(
-                predictionsTask,
-                risksTask,
-                forecastTask);
+
 
             var predictions =
-                await predictionsTask;
+                predictionsTask;
 
             var risks =
-                await risksTask;
+                risksTask;
 
             var forecasts =
-                await forecastTask;
+                forecastTask;
 
             var riskDictionary = risks
                 .GroupBy(x => x.MatchId)
@@ -100,26 +94,22 @@ namespace REAL_ESTATE_CLEAN.Services.Ai
                     nameof(matchId));
             }
 
-            var predictionTask =
-                _predictionService
+            var predictionTask = await _predictionService
                     .GetMatchPredictionAsync(matchId);
 
-            var riskTask =
-                _riskService
+            var riskTask = await _riskService
                     .GetMatchRiskAsync(matchId);
 
-            await Task.WhenAll(
-                predictionTask,
-                riskTask);
+
 
             var prediction =
-                await predictionTask;
+                predictionTask;
 
             if (prediction == null)
                 return null;
 
             var risk =
-                await riskTask;
+                riskTask;
 
             var forecasts =
                 await _forecastService

@@ -16,28 +16,22 @@ namespace REAL_ESTATE_CLEAN.Services.Ai
         public async Task<PropertyMatchSalesAutomationOptimizationDto>
             GetOptimizationAsync()
         {
-            var analyticsTask =
-                _analyticsService.GetAnalyticsAsync();
+            var analyticsTask = await _analyticsService.GetAnalyticsAsync();
 
-            var actionsTask =
-                _analyticsService.GetActionPerformanceAsync();
+            var actionsTask = await _analyticsService.GetActionPerformanceAsync();
 
-            var channelsTask =
-                _analyticsService.GetChannelPerformanceAsync();
+            var channelsTask = await _analyticsService.GetChannelPerformanceAsync();
 
-            await Task.WhenAll(
-                analyticsTask,
-                actionsTask,
-                channelsTask);
+
 
             var analytics =
-                await analyticsTask;
+                analyticsTask;
 
             var actions =
-                await actionsTask;
+                actionsTask;
 
             var channels =
-                await channelsTask;
+                channelsTask;
 
             var recommendations =
                 BuildRecommendations(

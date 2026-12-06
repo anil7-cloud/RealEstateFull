@@ -180,21 +180,11 @@ namespace REAL_ESTATE_CLEAN.Services.Ai
             PropertyMatchSalesOrchestrationSummaryDto>
             GetSummaryAsync()
         {
-            var decisionSummaryTask =
-                _decisionService.GetSummaryAsync();
-
-            var executionSummaryTask =
-                _executionService.GetSummaryAsync();
-
-            await Task.WhenAll(
-                decisionSummaryTask,
-                executionSummaryTask);
-
             var decisions =
-                await decisionSummaryTask;
+                await _decisionService.GetSummaryAsync();
 
             var executions =
-                await executionSummaryTask;
+                await _executionService.GetSummaryAsync();
 
             return new
                 PropertyMatchSalesOrchestrationSummaryDto
@@ -339,7 +329,8 @@ namespace REAL_ESTATE_CLEAN.Services.Ai
                             execution.ExecutionId);
 
                     if (pending == null ||
-                        pending.Status != "Pending" ||
+                        (pending.Status != "Pending" &&
+                         pending.Status != "Approved") ||
                         !pending.RequiresApproval)
                     {
                         result.Status = "NotStarted";
@@ -350,11 +341,15 @@ namespace REAL_ESTATE_CLEAN.Services.Ai
                     }
 
 
-                    result.Status =
-                        "WaitingApproval";
+                    result.ExecutionStatus = pending.Status;
 
-                    result.Message =
-                        "Execution oluşturuldu ve insan onayı bekliyor.";
+                    result.Status = pending.Status == "Approved"
+                        ? "WaitingExecution"
+                        : "WaitingApproval";
+
+                    result.Message = pending.Status == "Approved"
+                        ? "Verified approval preserved."
+                        : "Execution awaits human approval.";
 
                     return result;
                 }
@@ -424,6 +419,44 @@ namespace REAL_ESTATE_CLEAN.Services.Ai
 
                 return result;
             }
+        }
+
+
+        public async Task<PropertyMatchSalesAutomationExecutionDto?>
+            ExecuteApprovedAsync(Guid executionId)
+        {
+            var execution =
+                await _executionService.GetExecutionAsync(executionId);
+
+            if (execution == null)
+                return null;
+
+            if (execution.Status == "Completed")
+                return execution;
+
+            if (execution.Status != "Approved" ||
+                !execution.ApprovedAt.HasValue ||
+                string.IsNullOrWhiteSpace(execution.ApprovedBy))
+                return null;
+
+            var decision =
+                await _decisionService.GetForMatchAsync(
+                    execution.MatchId);
+
+            if (decision == null ||
+                decision.MatchId != execution.MatchId ||
+                decision.LeadId != execution.LeadId ||
+                decision.PropertyId != execution.PropertyId ||
+                decision.RecommendedAction != execution.Action ||
+                (decision.Decision != "RequireApproval" &&
+                 decision.Decision != "AutoExecute"))
+                return null;
+
+            if (execution.ScheduledAt > DateTime.UtcNow)
+                return null;
+
+            return await _executionService
+                .ExecuteCrmTaskAsync(executionId);
         }
 
         private static int NormalizeLimit(

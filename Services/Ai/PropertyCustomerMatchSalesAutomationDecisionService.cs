@@ -549,12 +549,17 @@ namespace REAL_ESTATE_CLEAN.Services.Ai
                 return "Reject";
             }
 
-            if (action.NextBestAction ==
-                    "SendOffer" ||
-                action.NextBestAction ==
-                    "ScheduleMeeting")
+            if (action.NextBestAction == "SendOffer" ||
+                action.NextBestAction == "ScheduleMeeting" ||
+                action.NextBestAction == "Call")
             {
                 return "RequireApproval";
+            }
+
+            if (action.NextBestAction != "FollowUp" &&
+                action.NextBestAction != "SuggestAlternative")
+            {
+                return "Hold";
             }
 
             if (decisionScore >= 75 &&

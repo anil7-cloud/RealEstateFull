@@ -77,6 +77,16 @@ public class LeadTaskService
     public async Task<LeadTask> CreateAsync(LeadTask task)
     {
         var userId = await RequireUserAsync();
+
+        return await CreateForVerifiedOwnerAsync(
+            task, userId);
+    }
+
+    internal async Task<LeadTask> CreateForVerifiedOwnerAsync(
+        LeadTask task, int userId)
+    {
+        await _access.RequireAsync(userId);
+
         task.CreatedAt = DateTime.UtcNow;
         task.Status = "Pending";
 

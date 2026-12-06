@@ -10,17 +10,21 @@ namespace REAL_ESTATE_CLEAN.Services.Ai;
 public sealed class PropertyCustomerMatchSalesAutomationExecutionStore
 {
     private readonly AppDbContext _db;
+    private readonly AutomationBackgroundOwner? _backgroundOwner;
+
     private readonly IHttpContextAccessor _http;
     private readonly FeatureAccessService _features;
 
     public PropertyCustomerMatchSalesAutomationExecutionStore(
         AppDbContext db,
         IHttpContextAccessor http,
-        FeatureAccessService features)
+        FeatureAccessService features,
+        AutomationBackgroundOwner? backgroundOwner = null)
     {
         _db = db;
         _http = http;
         _features = features;
+        _backgroundOwner = backgroundOwner;
     }
 
 
@@ -31,6 +35,22 @@ public sealed class PropertyCustomerMatchSalesAutomationExecutionStore
                 .LeadTaskService taskService)
     {
         var userId = await RequireUserAsync();
+
+        return await ExecuteForVerifiedOwnerAsync(
+            executionId, userId, taskService);
+    }
+
+    internal async Task<PropertyMatchSalesAutomationExecutionDto?>
+        ExecuteForVerifiedOwnerAsync(
+            Guid executionId,
+            int userId,
+            REAL_ESTATE_CLEAN.Core.Application.Services
+                .LeadTaskService taskService)
+    {
+        if (userId <= 0 ||
+            !await _features.CanAccessAsync(
+                userId, PackageFeature.SalesAutomation))
+            throw new UnauthorizedAccessException();
 
         await using var transaction =
             await _db.Database.BeginTransactionAsync();
@@ -88,6 +108,18 @@ public sealed class PropertyCustomerMatchSalesAutomationExecutionStore
 
             var now = DateTime.UtcNow;
 
+            if (_http.HttpContext == null)
+            {
+                if (_backgroundOwner?.UserId != userId ||
+                    execution.RequiresApproval ||
+                    !execution.AutoExecutable ||
+                    execution.Action is not
+                        ("FollowUp" or "SuggestAlternative"))
+                {
+                    return execution;
+                }
+            }
+
             var claimed = await OwnedRecords(userId)
                 .Where(x =>
                     x.ExecutionId == executionId &&
@@ -102,7 +134,7 @@ public sealed class PropertyCustomerMatchSalesAutomationExecutionStore
                 throw new DbUpdateConcurrencyException(
                     "Execution already claimed.");
 
-            var task = await taskService.CreateAsync(
+            var task = await taskService.CreateForVerifiedOwnerAsync(
                 new LeadTask
                 {
                     LeadId = record.LeadId,
@@ -129,7 +161,7 @@ public sealed class PropertyCustomerMatchSalesAutomationExecutionStore
                     },
 
                     DueDate = now
-                });
+                }, userId);
 
             execution.Status = "Completed";
             execution.StartedAt = now;
@@ -175,8 +207,19 @@ public sealed class PropertyCustomerMatchSalesAutomationExecutionStore
         return $"User:{userId}";
     }
 
-    private async Task<int> RequireUserAsync()
+    private async Task<int> RequireUserAsync(bool allowBackground = false)
     {
+        if (allowBackground &&
+            _http.HttpContext == null &&
+            _backgroundOwner?.UserId is int ownerId)
+        {
+            if (!await _features.CanAccessAsync(
+                ownerId, PackageFeature.SalesAutomation))
+                throw new UnauthorizedAccessException();
+
+            return ownerId;
+        }
+
         var principal = _http.HttpContext?.User;
 
         if (principal?.Identity?.IsAuthenticated != true ||
@@ -204,7 +247,12 @@ public sealed class PropertyCustomerMatchSalesAutomationExecutionStore
             .Where(x => x.UserId == userId &&
                 _db.Properties.Any(p =>
                     p.Id == x.PropertyId &&
-                    p.AppUserId == userId) &&
+                    p.AppUserId == userId &&
+                    p.IsActive) &&
+                _db.Set<PropertyCustomerMatch>().Any(m =>
+                    m.Id == x.MatchId &&
+                    m.PropertyId == x.PropertyId &&
+                    m.LeadId == x.LeadId) &&
                 _db.Leads.Any(l =>
                     l.Id == x.LeadId &&
                     l.AppUserId == userId));
@@ -214,7 +262,7 @@ public sealed class PropertyCustomerMatchSalesAutomationExecutionStore
         List<PropertyMatchSalesAutomationExecutionDto>>
         GetAllAsync()
     {
-        var userId = await RequireUserAsync();
+        var userId = await RequireUserAsync(allowBackground: true);
 
         var rows = await OwnedRecords(userId)
             .AsNoTracking()
@@ -233,7 +281,7 @@ public sealed class PropertyCustomerMatchSalesAutomationExecutionStore
         PropertyMatchSalesAutomationExecutionDto?>
         GetAsync(Guid executionId)
     {
-        var userId = await RequireUserAsync();
+        var userId = await RequireUserAsync(allowBackground: true);
 
         var row = await OwnedRecords(userId)
             .AsNoTracking()
@@ -277,7 +325,6 @@ public sealed class PropertyCustomerMatchSalesAutomationExecutionStore
         var existing = await OwnedRecords(userId)
             .AsNoTracking()
             .Where(x => x.MatchId == execution.MatchId &&
-                x.Status != "Completed" &&
                 x.Status != "Cancelled")
             .ToListAsync();
 

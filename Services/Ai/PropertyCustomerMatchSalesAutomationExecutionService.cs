@@ -27,6 +27,13 @@ namespace REAL_ESTATE_CLEAN.Services.Ai
                     execution.Status != "Approved")
                     return false;
 
+                if (execution.RequiresApproval &&
+                    !execution.AutoExecutable &&
+                    execution.Status == "Approved" &&
+                    execution.ApprovedAt.HasValue &&
+                    !string.IsNullOrWhiteSpace(execution.ApprovedBy))
+                    return false;
+
                 execution.RequiresApproval = true;
                 execution.AutoExecutable = false;
                 execution.Status = "Pending";
@@ -37,7 +44,7 @@ namespace REAL_ESTATE_CLEAN.Services.Ai
             });
         }
 
-        public Task<PropertyMatchSalesAutomationExecutionDto?>
+        internal Task<PropertyMatchSalesAutomationExecutionDto?>
             ExecuteCrmTaskAsync(Guid executionId)
         {
             return _store.ExecuteCrmTaskAsync(
@@ -367,10 +374,7 @@ namespace REAL_ESTATE_CLEAN.Services.Ai
                 Channel =
                     automation.Channel,
 
-                Status =
-                    automation.RequiresApproval
-                        ? "Pending"
-                        : "Approved",
+                Status = "Pending",
 
                 ExecutionScore =
                     automation.AutomationScore,
@@ -382,7 +386,8 @@ namespace REAL_ESTATE_CLEAN.Services.Ai
                     automation.UrgencyScore,
 
                 RequiresApproval =
-                    automation.RequiresApproval,
+                    automation.RequiresApproval ||
+                    !automation.AutoExecutable,
 
                 AutoExecutable =
                     automation.AutoExecutable,

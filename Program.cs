@@ -253,8 +253,7 @@ builder.Services.AddScoped<
     REAL_ESTATE_CLEAN.Services.Ai.PropertyCustomerMatchSalesAutomationBatchJobRetryService>();
 
 
-builder.Services.AddHostedService<
-    REAL_ESTATE_CLEAN.Services.Ai.PropertyCustomerMatchSalesAutomationBatchRetryWorker>();
+// Legacy batch retry disabled until verified owner migration.
 
 
 builder.Services.AddSingleton<
@@ -583,6 +582,17 @@ builder.Services.AddRateLimiter(options =>
                 }));
 });
 
+builder.Services.AddScoped<REAL_ESTATE_CLEAN.Services.Ai.PropertyCustomerMatchSalesAutomationDecisionService>();
+builder.Services.AddScoped<REAL_ESTATE_CLEAN.Services.Ai.PropertyCustomerMatchSalesAutomationOrchestratorService>();
+builder.Services.AddScoped<REAL_ESTATE_CLEAN.Services.Ai.PropertyCustomerMatchSalesAutomationAnalyticsService>();
+builder.Services.AddScoped<REAL_ESTATE_CLEAN.Services.Ai.PropertyCustomerMatchSalesAutomationOptimizationService>();
+
+builder.Services.AddScoped<
+    REAL_ESTATE_CLEAN.Services.Ai.AutomationBackgroundOwner>();
+
+builder.Services.AddHostedService<
+    REAL_ESTATE_CLEAN.Services.Ai.AutomationScheduledExecutionWorker>();
+
 var app = builder.Build();
 
 // Apply database migrations before starting background workers.
@@ -796,6 +806,7 @@ app.MapControllers()
             "LeadTaskController",
             "LeadDashboardController",
             "PropertyCustomerMatchController",
+            "PropertyCustomerMatchSalesAutomationExecutionController",
             "PropertyAiCustomerSalesLeadForecastController",
             "AiCustomerRankingController",
             "MediaSessionController",

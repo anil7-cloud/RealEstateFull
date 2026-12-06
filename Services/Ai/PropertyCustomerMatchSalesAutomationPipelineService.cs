@@ -70,28 +70,22 @@ namespace REAL_ESTATE_CLEAN.Services.Ai
                         .OrchestrateAsync(limit);
             }
 
-            var executionSummaryTask =
-                _executionService.GetSummaryAsync();
+            var executionSummaryTask = await _executionService.GetSummaryAsync();
 
-            var analyticsTask =
-                _analyticsService.GetAnalyticsAsync();
+            var analyticsTask = await _analyticsService.GetAnalyticsAsync();
 
-            var optimizationTask =
-                _optimizationService.GetOptimizationAsync();
+            var optimizationTask = await _optimizationService.GetOptimizationAsync();
 
-            await Task.WhenAll(
-                executionSummaryTask,
-                analyticsTask,
-                optimizationTask);
+
 
             var executionSummary =
-                await executionSummaryTask;
+                executionSummaryTask;
 
             var analytics =
-                await analyticsTask;
+                analyticsTask;
 
             var optimization =
-                await optimizationTask;
+                optimizationTask;
 
             var pipelineScore =
                 CalculatePipelineScore(
@@ -325,42 +319,32 @@ namespace REAL_ESTATE_CLEAN.Services.Ai
         public async Task<PropertyMatchSalesPipelineDashboardDto>
             GetDashboardAsync()
         {
-            var decisionSummaryTask =
-                _decisionService.GetSummaryAsync();
+            var decisionSummaryTask = await _decisionService.GetSummaryAsync();
 
-            var orchestrationSummaryTask =
-                _orchestratorService.GetSummaryAsync();
+            var orchestrationSummaryTask = await _orchestratorService.GetSummaryAsync();
 
-            var executionSummaryTask =
-                _executionService.GetSummaryAsync();
+            var executionSummaryTask = await _executionService.GetSummaryAsync();
 
-            var analyticsTask =
-                _analyticsService.GetAnalyticsAsync();
+            var analyticsTask = await _analyticsService.GetAnalyticsAsync();
 
-            var optimizationTask =
-                _optimizationService.GetOptimizationAsync();
+            var optimizationTask = await _optimizationService.GetOptimizationAsync();
 
-            await Task.WhenAll(
-                decisionSummaryTask,
-                orchestrationSummaryTask,
-                executionSummaryTask,
-                analyticsTask,
-                optimizationTask);
+
 
             var decisionSummary =
-                await decisionSummaryTask;
+                decisionSummaryTask;
 
             var orchestrationSummary =
-                await orchestrationSummaryTask;
+                orchestrationSummaryTask;
 
             var executionSummary =
-                await executionSummaryTask;
+                executionSummaryTask;
 
             var analytics =
-                await analyticsTask;
+                analyticsTask;
 
             var optimization =
-                await optimizationTask;
+                optimizationTask;
 
             var score =
                 CalculateDashboardScore(

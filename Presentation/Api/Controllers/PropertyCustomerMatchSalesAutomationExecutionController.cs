@@ -1,8 +1,10 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using REAL_ESTATE_CLEAN.Services.Ai;
 
 namespace REAL_ESTATE_CLEAN.Presentation.Api.Controllers
 {
+    [Authorize]
     [ApiController]
     [Route("api/property-customer-match-sales-automation-execution")]
     public class PropertyCustomerMatchSalesAutomationExecutionController
@@ -12,10 +14,16 @@ namespace REAL_ESTATE_CLEAN.Presentation.Api.Controllers
             PropertyCustomerMatchSalesAutomationExecutionService _service;
 
         public PropertyCustomerMatchSalesAutomationExecutionController(
-            PropertyCustomerMatchSalesAutomationExecutionService service)
+            PropertyCustomerMatchSalesAutomationExecutionService service,
+            PropertyCustomerMatchSalesAutomationOrchestratorService orchestrator)
         {
             _service = service;
+            _orchestrator = orchestrator;
         }
+
+        private readonly
+            PropertyCustomerMatchSalesAutomationOrchestratorService
+                _orchestrator;
 
         [HttpPost("create")]
         public async Task<
@@ -129,11 +137,7 @@ namespace REAL_ESTATE_CLEAN.Presentation.Api.Controllers
                 Guid executionId,
                 [FromBody] ApproveExecutionRequest? request)
         {
-            var approvedBy =
-                string.IsNullOrWhiteSpace(
-                    request?.ApprovedBy)
-                    ? "System"
-                    : request.ApprovedBy;
+            var approvedBy = "AuthenticatedUser";
 
             var result =
                 await _service.ApproveAsync(
@@ -157,12 +161,34 @@ namespace REAL_ESTATE_CLEAN.Presentation.Api.Controllers
             ActionResult<PropertyMatchSalesAutomationExecutionDto>>
             Start(Guid executionId)
         {
-            return StatusCode(409, new
+            try
             {
-                message =
-                    "Legacy execution endpoint disabled. "
-                    + "Use the authorized automation workflow."
-            });
+                var current =
+                    await _service.GetExecutionAsync(executionId);
+
+                if (current == null)
+                    return NotFound();
+
+                var result =
+                    await _orchestrator.ExecuteApprovedAsync(
+                        executionId);
+
+                if (result?.Status != "Completed")
+                    return Conflict(new
+                    {
+                        message = "Approval, decision or scheduling conditions not met."
+                    });
+
+                return Ok(result);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return Forbid();
+            }
+            catch (Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException)
+            {
+                return Conflict();
+            }
         }
 
         [HttpPost("{executionId:guid}/complete")]
@@ -386,42 +412,23 @@ namespace REAL_ESTATE_CLEAN.Presentation.Api.Controllers
         public async Task<IActionResult>
             GetDashboard()
         {
-            var executionsTask =
-                _service.GetExecutionsAsync();
-
-            var pendingTask =
-                _service.GetPendingAsync();
-
-            var approvedTask =
-                _service.GetApprovedAsync();
-
-            var failedTask =
-                _service.GetFailedAsync();
-
-            var summaryTask =
-                _service.GetSummaryAsync();
-
-            await Task.WhenAll(
-                executionsTask,
-                pendingTask,
-                approvedTask,
-                failedTask,
-                summaryTask);
-
             var executions =
-                await executionsTask;
+                await _service.GetExecutionsAsync();
 
-            var pending =
-                await pendingTask;
+            var pending = executions
+                .Where(x => x.Status == "Pending")
+                .ToList();
 
-            var approved =
-                await approvedTask;
+            var approved = executions
+                .Where(x => x.Status == "Approved")
+                .ToList();
 
-            var failed =
-                await failedTask;
+            var failed = executions
+                .Where(x => x.Status == "Failed")
+                .ToList();
 
             var summary =
-                await summaryTask;
+                await _service.GetSummaryAsync();
 
             var executing =
                 executions
