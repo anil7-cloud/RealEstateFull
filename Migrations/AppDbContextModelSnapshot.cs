@@ -1306,6 +1306,9 @@ namespace REAL_ESTATE_CLEAN.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("PropertyId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("ReceiverId")
                         .HasColumnType("INTEGER");
 

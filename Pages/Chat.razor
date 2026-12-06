@@ -97,7 +97,7 @@
                 CurrentUser.UserId.Value,
                 ReceiverId);
 
-            foreach (var item in history)
+            foreach (var item in history.Where(x => x.PropertyId == PropertyId))
             {
                 messages.Add(
                     $"Kullanıcı {item.SenderId}: {item.Message}");
@@ -131,7 +131,7 @@
         var sellerId = CurrentUser.UserId.Value;
 
         BuyerIds = ChatService.GetUserChats(sellerId)
-            .Where(x => x.ReceiverId == sellerId)
+            .Where(x => x.ReceiverId == sellerId && x.PropertyId == PropertyId)
             .Select(x => x.SenderId)
             .Where(id => id != sellerId)
             .Distinct()
@@ -158,7 +158,7 @@
             CurrentUser.UserId.Value,
             ActiveBuyerId);
 
-        foreach (var item in history)
+        foreach (var item in history.Where(x => x.PropertyId == PropertyId))
             messages.Add($"Kullanıcı {item.SenderId}: {item.Message}");
     }
 
@@ -210,8 +210,9 @@
     protected override async Task OnParametersSetAsync()
     {
         await LoadReceiverAsync();
-
         messages.Clear();
+        ActiveBuyerId = 0;
+        SelectedBuyerId = 0;
 
         if (!CurrentUser.IsAuthenticated ||
             CurrentUser.UserId is null ||
@@ -227,7 +228,7 @@
             CurrentUser.UserId.Value,
             ReceiverId);
 
-        foreach (var item in history)
+        foreach (var item in history.Where(x => x.PropertyId == PropertyId))
         {
             messages.Add(
                 $"Kullanıcı {item.SenderId}: {item.Message}");
@@ -254,9 +255,9 @@
             .WithAutomaticReconnect()
             .Build();
 
-        hubConnection.On<int, string>(
-            "ReceiveMessage",
-            async (senderId, receivedMessage) =>
+        hubConnection.On<int, int, int, string>(
+            "ReceivePropertyMessage",
+            async (receivedPropertyId, senderId, receiverId, receivedMessage) =>
             {
                 await InvokeAsync(() =>
                 {
@@ -265,18 +266,26 @@
 
                     var myId = CurrentUser.UserId.Value;
 
+                    if (receivedPropertyId != PropertyId)
+                        return;
+
+                    if (senderId != myId && receiverId != myId)
+                        return;
+
                     if (IsPropertyOwner)
                     {
                         LoadBuyers();
 
-                        if (ActiveBuyerId == senderId ||
-                            (senderId == myId && ActiveBuyerId > 0))
+                        if (ActiveBuyerId > 0 &&
+                        ((senderId == ActiveBuyerId && receiverId == myId) ||
+                         (senderId == myId && receiverId == ActiveBuyerId)))
                         {
                             messages.Add(
                                 $"Kullanıcı {senderId}: {receivedMessage}");
                         }
                     }
-                    else if (senderId == myId || senderId == ReceiverId)
+                    else if ((senderId == myId && receiverId == ReceiverId) ||
+                             (senderId == ReceiverId && receiverId == myId))
                     {
                         messages.Add(
                             $"Kullanıcı {senderId}: {receivedMessage}");

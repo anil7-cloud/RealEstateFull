@@ -53,10 +53,19 @@ public class ChatHub : Hub
         await _chatService.SendMessage(
             senderId,
             receiverId,
-            message);
+            message,
+            propertyId);
 
         await Clients.User(receiverId.ToString())
             .SendAsync("ReceiveMessage", senderId, message);
+
+        await Clients.User(receiverId.ToString())
+            .SendAsync("ReceivePropertyMessage",
+                propertyId, senderId, receiverId, message);
+
+        await Clients.Caller
+            .SendAsync("ReceivePropertyMessage",
+                propertyId, senderId, receiverId, message);
 
         await Clients.Caller
             .SendAsync("ReceiveMessage", senderId, message);
@@ -85,7 +94,7 @@ public class ChatHub : Hub
 
         var existingConversation = await _db.ChatMessages
             .AsNoTracking()
-            .AnyAsync(m => m.SenderId == buyerId && m.ReceiverId == sellerId);
+            .AnyAsync(m => m.SenderId == buyerId && m.ReceiverId == sellerId && m.PropertyId == propertyId);
 
         if (!existingConversation)
             throw new HubException("Alıcıyla mevcut konuşma bulunamadı.");
@@ -99,10 +108,18 @@ public class ChatHub : Hub
             throw new HubException(
                 "Mesaj en fazla 4000 karakter olabilir.");
 
-        await _chatService.SendMessage(sellerId, buyerId, message);
+        await _chatService.SendMessage(sellerId, buyerId, message, propertyId);
 
         await Clients.User(buyerId.ToString())
             .SendAsync("ReceiveMessage", sellerId, message);
+
+        await Clients.User(buyerId.ToString())
+            .SendAsync("ReceivePropertyMessage",
+                propertyId, sellerId, buyerId, message);
+
+        await Clients.Caller
+            .SendAsync("ReceivePropertyMessage",
+                propertyId, sellerId, buyerId, message);
 
         await Clients.Caller
             .SendAsync("ReceiveMessage", sellerId, message);

@@ -16,7 +16,7 @@ public class ChatService
         _spamProtectionService = spamProtectionService;
     }
 
-    public async Task SendMessage(int senderId, int receiverId, string message)
+    public async Task SendMessage(int senderId, int receiverId, string message, int? propertyId = null)
     {
         if (string.IsNullOrWhiteSpace(message))
             return;
@@ -29,6 +29,7 @@ public class ChatService
 
         var chat = new ChatMessage
         {
+            PropertyId = propertyId,
             SenderId = senderId,
             ReceiverId = receiverId,
             Message = message.Trim(),

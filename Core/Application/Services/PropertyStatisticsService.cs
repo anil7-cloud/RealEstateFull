@@ -29,7 +29,9 @@ public class PropertyStatisticsService
                 FavoriteCount = _context.Favorites
                     .Count(f => f.PropertyId == x.Id),
 
-                MessageCount = 0
+                MessageCount = _context.ChatMessages.Count(m =>
+                    m.PropertyId == x.Id &&
+                    m.ReceiverId == userId)
             })
             .OrderByDescending(x => x.ViewCount + x.FavoriteCount + x.MessageCount)
             .ToListAsync();
