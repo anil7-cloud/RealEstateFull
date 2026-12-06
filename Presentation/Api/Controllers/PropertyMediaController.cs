@@ -234,7 +234,7 @@ public class PropertyMediaController : ControllerBase
 
     [Authorize(AuthenticationSchemes = "Bearer")]
     [HttpPost("{propertyId:int}/media/video")]
-    [RequestSizeLimit(524288000)]
+    [RequestSizeLimit(53477376)]
     public async Task<IActionResult> UploadVideo(
         int propertyId,
         IFormFile file,
@@ -275,11 +275,11 @@ public class PropertyMediaController : ControllerBase
             });
         }
 
-        if (file.Length > 500 * 1024 * 1024)
+        if (file.Length > 50 * 1024 * 1024)
         {
             return BadRequest(new
             {
-                message = "Video en fazla 500 MB olabilir."
+                message = "Video en fazla 50 MB olabilir."
             });
         }
 

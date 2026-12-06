@@ -145,6 +145,35 @@ else if (property is not null)
 
     </div>
 
+
+    <div class="upload-section">
+        <label>
+            <strong>🎥 Video Ekle</strong>
+        </label>
+
+        <InputFile
+            OnChange="HandleVideoFile"
+            accept=".mp4,.webm,.mov" />
+
+        @if (videoFile is not null)
+        {
+            <p>
+                Seçilen:
+                <strong>@videoFile.Name</strong>
+            </p>
+
+            <button
+                @onclick="UploadVideo"
+                disabled="@uploading">
+                @(uploading
+                    ? "Yükleniyor..."
+                    : "🎥 Videoyu Yükle")
+            </button>
+        }
+
+        <p>MP4, WEBM, MOV - Maksimum 50 MB</p>
+    </div>
+
     @if (media.Count > 0)
     {
         <h3>Mevcut Medyalar</h3>
@@ -345,7 +374,126 @@ button {
     private string error = "";
     private string success = "";
 
-    private IBrowserFile? imageFile;
+
+private IBrowserFile? videoFile;
+
+private void HandleVideoFile(InputFileChangeEventArgs e)
+{
+    videoFile = e.File;
+    error = "";
+    success = "";
+}
+
+private async Task UploadVideo()
+{
+    if (videoFile is null)
+        return;
+
+    await UploadPublicMedia(videoFile, true);
+}
+
+private async Task UploadPublicMedia(
+    IBrowserFile file, bool isVideo)
+{
+    error = "";
+    success = "";
+
+    if (uploading)
+        return;
+
+    if (!CurrentUser.IsAuthenticated ||
+        string.IsNullOrWhiteSpace(CurrentUser.AccessToken))
+    {
+        error = "Tekrar giriş yapmalısınız.";
+        return;
+    }
+
+    const long maxSize = 50L * 1024 * 1024;
+
+    if (file.Size == 0 || file.Size > maxSize)
+    {
+        error = "Dosya boyutu 0-50 MB arasında olmalıdır.";
+        return;
+    }
+
+    var extension = Path.GetExtension(file.Name)
+        .ToLowerInvariant();
+
+    var allowed = isVideo
+        ? new[] { ".mp4", ".webm", ".mov" }
+        : new[] { ".jpg", ".jpeg", ".png", ".webp" };
+
+    if (!allowed.Contains(extension))
+    {
+        error = "Desteklenmeyen dosya formatı.";
+        return;
+    }
+
+    try
+    {
+        uploading = true;
+
+        using var client = new System.Net.Http.HttpClient(
+            new System.Net.Http.HttpClientHandler
+            {
+                AllowAutoRedirect = false
+            });
+
+        client.Timeout = TimeSpan.FromMinutes(5);
+
+        client.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue(
+                "Bearer", CurrentUser.AccessToken);
+
+        using var form =
+            new System.Net.Http.MultipartFormDataContent();
+
+        using var content =
+            new System.Net.Http.StreamContent(
+                file.OpenReadStream(maxSize));
+
+        form.Add(
+            content,
+            isVideo ? "file" : "files",
+            file.Name);
+
+        var endpoint = isVideo ? "video" : "images";
+
+        var url = new Uri(
+            new Uri(Nav.BaseUri),
+            $"api/properties/{Id}/media/{endpoint}");
+
+        using var response =
+            await client.PostAsync(url, form);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            error = $"Yükleme başarısız: HTTP {(int)response.StatusCode}";
+            return;
+        }
+
+        await LoadMedia();
+
+        success = isVideo
+            ? "Video başarıyla yüklendi."
+            : "Fotoğraf başarıyla yüklendi.";
+
+        if (isVideo)
+            videoFile = null;
+        else
+            imageFile = null;
+    }
+    catch (Exception)
+    {
+        error = "Medya yüklenemedi. Tekrar deneyiniz.";
+    }
+    finally
+    {
+        uploading = false;
+    }
+}
+
+private IBrowserFile? imageFile;
     private IBrowserFile? panoramaFile;
 
     private List<PropertyMedia> media = new();
@@ -506,14 +654,8 @@ button {
 
     private async Task UploadImage()
     {
-        if (imageFile is null)
-            return;
-
-        await UploadMedia(
-            imageFile,
-            "Image");
-
-        imageFile = null;
+        if (imageFile is not null)
+            await UploadPublicMedia(imageFile, false);
     }
 
     private async Task UploadPanorama()
