@@ -170,6 +170,11 @@ public sealed class PaymentOrdersController : ControllerBase
             buyerIp.Equals(System.Net.IPAddress.None))
             return BadRequest();
 
+        if (environment.EnvironmentName != "Development" &&
+            !REAL_ESTATE_CLEAN.Infrastructure.Payments
+                .PaymentClientIpValidator.IsPublicAddress(buyerIp))
+            return StatusCode(503);
+
         var tickets = HttpContext.RequestServices
             .GetRequiredService<
                 REAL_ESTATE_CLEAN.Infrastructure.Payments.PaymentBrowserTicketStore>();

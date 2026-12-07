@@ -126,6 +126,24 @@ public sealed class IyzicoPaymentVerifier : IPaymentVerifier
                 secretKey))
             return null;
 
+        if (report?.Payments is null ||
+            report.Payments.Count != 1)
+            return null;
+
+        if (!IyzicoStoredUtcValidator.TryNormalize(
+                order.CreatedAt, out var createdAtUtc) ||
+            !IyzicoStoredUtcValidator.TryNormalize(
+                order.ExpiresAt, out var expiresAtUtc))
+            return null;
+
+        if (!IyzicoPaymentTimestampValidator.TryValidate(
+                report.Payments[0].CreatedDate,
+                createdAtUtc,
+                expiresAtUtc,
+                DateTime.UtcNow,
+                out var paidAtUtc))
+            return null;
+
         // Fail closed until authoritative payment time
         // and reporting semantics are confirmed.
         return null;
