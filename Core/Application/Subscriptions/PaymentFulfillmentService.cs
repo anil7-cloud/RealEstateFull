@@ -154,6 +154,65 @@ public sealed class PaymentFulfillmentService
             order.FulfilledAt = now;
             order.Status = "Fulfilled";
 
+            if (verification.Provider == "Iyzico")
+            {
+                var session = await _db.PaymentCheckoutSessions
+                    .SingleOrDefaultAsync(
+                        x => x.PaymentOrderId == order.Id &&
+                             x.UserId == order.UserId &&
+                             x.Provider == "Iyzico",
+                        cancellationToken);
+
+                if (session is null ||
+                    string.IsNullOrWhiteSpace(session.Token) ||
+                    (session.Status != PaymentCheckoutStates.Ready &&
+                     session.Status != PaymentCheckoutStates.ReviewRequired) ||
+                    verification.PaidAtUtc < session.CreatedAt ||
+                    verification.PaidAtUtc > session.ExpiresAt)
+                {
+                    await transaction.RollbackAsync(cancellationToken);
+                    _db.ChangeTracker.Clear();
+                    return false;
+                }
+
+                if (session.Status == PaymentCheckoutStates.Ready)
+                {
+                    var transitioned = await _db
+                        .Set<PaymentCheckoutSession>()
+                        .Where(x =>
+                            x.Id == session.Id &&
+                            x.PaymentOrderId == order.Id &&
+                            x.UserId == order.UserId &&
+                            x.Provider == "Iyzico" &&
+                            x.Status == PaymentCheckoutStates.Ready &&
+                            x.Token == session.Token)
+                        .ExecuteUpdateAsync(
+                            setters => setters.SetProperty(
+                                x => x.Status,
+                                PaymentCheckoutStates.ReviewRequired),
+                            cancellationToken);
+
+                    if (transitioned != 1)
+                    {
+                        throw new InvalidOperationException(
+                            "Checkout state transition failed.");
+                    }
+
+                    await _db.Entry(session)
+                        .ReloadAsync(cancellationToken);
+                }
+
+                if (session.Status != PaymentCheckoutStates.ReviewRequired)
+                {
+                    throw new InvalidOperationException(
+                        "Invalid checkout completion state.");
+                }
+
+                session.Status = PaymentCheckoutStates.Completed;
+                session.CompletedAt = now;
+                session.LastVerifiedAt = now;
+            }
+
             await _db.SaveChangesAsync(cancellationToken);
 
             await transaction.CommitAsync(cancellationToken);

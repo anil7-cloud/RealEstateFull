@@ -472,7 +472,7 @@ builder.Services.AddScoped<
     REAL_ESTATE_CLEAN.Core.Application.Subscriptions.PaymentCheckoutRecoveryService>();
 builder.Services.AddScoped<
     REAL_ESTATE_CLEAN.Core.Application.Subscriptions.IPaymentVerifier,
-    REAL_ESTATE_CLEAN.Core.Application.Subscriptions.DisabledPaymentVerifier>();
+    REAL_ESTATE_CLEAN.Infrastructure.Payments.IyzicoPaymentVerifier>();
 builder.Services.AddScoped<REAL_ESTATE_CLEAN.Core.Application.Subscriptions.PaymentFulfillmentService>();
 
 builder.Services.AddScoped<REAL_ESTATE_CLEAN.Core.Application.Subscriptions.PropertyPublicationService>();
@@ -531,6 +531,10 @@ builder.Services.AddScoped<
     REAL_ESTATE_CLEAN.Core.Application.Subscriptions.PropertyMediaAccessService>();
 
 builder.Services.AddMemoryCache();
+
+builder.Services.AddSingleton<
+    REAL_ESTATE_CLEAN.Infrastructure.Payments.PaymentBrowserTicketStore>();
+
 
 builder.Services.AddSingleton<
     REAL_ESTATE_CLEAN.Infrastructure.Security.MediaSessionTicketStore>();
@@ -594,6 +598,10 @@ builder.Services.AddHostedService<
     REAL_ESTATE_CLEAN.Services.Ai.AutomationScheduledExecutionWorker>();
 
 var app = builder.Build();
+
+app.UseMiddleware<
+    REAL_ESTATE_CLEAN.Infrastructure.Errors.ExceptionMiddleware>();
+
 
 // Apply database migrations before starting background workers.
 using (var databaseScope = app.Services.CreateScope())
@@ -765,6 +773,30 @@ app.Use(async (context, next) =>
             !string.Equals(
                 mediaType.MediaType,
                 "application/x-www-form-urlencoded",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            context.Response.StatusCode = 415;
+            return;
+        }
+    }
+
+    await next(context);
+});
+
+app.Use(async (context, next) =>
+{
+    if (string.Equals(
+            context.Request.Path.Value,
+            "/api/payment-orders/browser-checkout",
+            StringComparison.OrdinalIgnoreCase) &&
+        HttpMethods.IsPost(context.Request.Method))
+    {
+        if (!System.Net.Http.Headers.MediaTypeHeaderValue.TryParse(
+                context.Request.ContentType,
+                out var browserMediaType) ||
+            !string.Equals(
+                browserMediaType.MediaType,
+                "application/json",
                 StringComparison.OrdinalIgnoreCase))
         {
             context.Response.StatusCode = 415;

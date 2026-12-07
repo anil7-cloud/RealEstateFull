@@ -1,3 +1,11 @@
+@using Microsoft.JSInterop
+@inject Microsoft.JSInterop.IJSRuntime JS
+@using Microsoft.Extensions.Hosting
+@inject Microsoft.AspNetCore.Hosting.IWebHostEnvironment HostEnvironment
+@using System.Net.Http.Headers
+@using System.Net.Http.Json
+@using System.Text.Json
+@inject IConfiguration Configuration
 @page "/packages"
 
 @using REAL_ESTATE_CLEAN.Infrastructure.Auth
@@ -104,6 +112,62 @@
 
     </div>
 
+    @if (selectedPlan is not null)
+    {
+        <div class="usage-panel">
+            <div style="width:100%">
+                <h3>@selectedPlan.Name - Fatura Bilgileri</h3>
+
+                <p>@selectedPlan.MonthlyPrice.ToString("N2") TL</p>
+
+                <EditForm Model="@billing"
+                          OnValidSubmit="PrepareCheckout">
+
+                    <DataAnnotationsValidator />
+                    <ValidationSummary />
+
+                    <label>Kimlik numarası</label>
+                    <InputText class="form-control mb-2"
+                               @bind-Value="billing.IdentityNumber" />
+
+                    <label>Fatura adresi</label>
+                    <InputTextArea class="form-control mb-2"
+                                   @bind-Value="billing.BillingAddress" />
+
+                    <label>Kayıt adresi</label>
+                    <InputTextArea class="form-control mb-2"
+                                   @bind-Value="billing.RegistrationAddress" />
+
+                    <label>Şehir</label>
+                    <InputText class="form-control mb-2"
+                               @bind-Value="billing.City" />
+
+                    <label>Ülke</label>
+                    <InputText class="form-control mb-2"
+                               @bind-Value="billing.Country" />
+
+                    <label>Posta kodu</label>
+                    <InputText class="form-control mb-2"
+                               @bind-Value="billing.ZipCode" />
+
+                    <button type="submit"
+                            class="btn btn-primary"
+                            disabled="@busy">
+                        Ödemeye Devam Et
+                    </button>
+
+                    <button type="button"
+                            class="btn btn-secondary"
+                            disabled="@busy"
+                            @onclick="CancelCheckout">
+                        Vazgeç
+                    </button>
+
+                </EditForm>
+            </div>
+        </div>
+    }
+
     @if (!string.IsNullOrWhiteSpace(message))
     {
         <div class="package-message" role="status">
@@ -114,6 +178,207 @@
 </div>
 
 @code {
+
+    private SubscriptionPlan? selectedPlan;
+    private PaymentBillingDetails billing = new();
+
+    private void CancelCheckout()
+    {
+        selectedPlan = null;
+        billing = new();
+        message = "";
+    }
+
+    private static string NormalizeBillingText(string? value)
+    {
+        return (value ?? "")
+            .Replace("\r\n", " ")
+            .Replace('\r', ' ')
+            .Replace('\n', ' ')
+            .Replace('\t', ' ')
+            .Trim();
+    }
+
+    private async Task PrepareCheckout()
+    {
+        if (busy || selectedPlan is null)
+            return;
+
+        if (!CurrentUser.IsAuthenticated ||
+            string.IsNullOrWhiteSpace(CurrentUser.AccessToken))
+        {
+            message = "Lütfen yeniden giriş yapın.";
+            return;
+        }
+
+        if (!Configuration.GetValue<bool>("Iyzico:Enabled"))
+        {
+            message = "Ödeme sistemi şu anda kapalı.";
+            return;
+        }
+
+        if (!HostEnvironment.IsDevelopment())
+        {
+            message = "Canli odeme sistemi henuz etkin degil.";
+            return;
+        }
+
+        busy = true;
+        message = "";
+
+        try
+        {
+            using var client = new HttpClient(
+                new HttpClientHandler
+                {
+                    AllowAutoRedirect = false
+                });
+
+            var apiBase = Configuration["Payments:ApiBaseUrl"]
+                ?? "https://realestatefull.onrender.com/";
+
+            var isDevelopment =
+                HostEnvironment.IsDevelopment();
+
+            if (apiBase != "https://realestatefull.onrender.com/" &&
+                !(isDevelopment &&
+                  apiBase == "http://127.0.0.1:5198/"))
+            {
+                message = "Ödeme API adresi geçersiz.";
+                return;
+            }
+
+
+            if (!HostEnvironment.IsDevelopment() &&
+                !string.Equals(
+                    new Uri(apiBase).Scheme,
+                    Uri.UriSchemeHttps,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                message = "Guvenli odeme adresi gerekli.";
+                return;
+            }
+
+            client.BaseAddress = new Uri(apiBase);
+
+            client.Timeout = TimeSpan.FromSeconds(60);
+
+            client.DefaultRequestHeaders.Authorization =
+                new AuthenticationHeaderValue(
+                    "Bearer", CurrentUser.AccessToken);
+
+            using var orderResponse = await client.PostAsJsonAsync(
+                "api/payment-orders/subscription",
+                new { planCode = selectedPlan.Code });
+
+            if (!orderResponse.IsSuccessStatusCode)
+            {
+                message = "Ödeme siparişi oluşturulamadı.";
+                return;
+            }
+
+            var order = await orderResponse.Content
+                .ReadFromJsonAsync<JsonElement>();
+
+            var orderNumber = order
+                .GetProperty("orderNumber").GetString();
+
+            if (string.IsNullOrWhiteSpace(orderNumber))
+            {
+                message = "Geçersiz ödeme siparişi.";
+                return;
+            }
+
+            billing.IdentityNumber =
+                billing.IdentityNumber.Trim();
+
+            billing.BillingAddress =
+                NormalizeBillingText(billing.BillingAddress);
+
+            billing.RegistrationAddress =
+                NormalizeBillingText(billing.RegistrationAddress);
+
+            billing.City = billing.City.Trim();
+            billing.Country = billing.Country.Trim();
+            billing.ZipCode = billing.ZipCode?.Trim();
+
+            using var ticketResponse =
+                await client.PostAsync(
+                    $"api/payment-orders/{Uri.EscapeDataString(orderNumber)}/browser-ticket",
+                    null);
+
+            if (!ticketResponse.IsSuccessStatusCode)
+            {
+                message = "Odeme yetkilendirmesi basarisiz.";
+                return;
+            }
+
+            var ticketData = await ticketResponse.Content
+                .ReadFromJsonAsync<JsonElement>();
+
+            var ticket = ticketData
+                .GetProperty("ticket").GetString();
+
+            if (string.IsNullOrWhiteSpace(ticket) ||
+                ticket.Length != 64)
+            {
+                message = "Gecersiz odeme yetkilendirmesi.";
+                return;
+            }
+
+            await using var module =
+                await JS.InvokeAsync<
+                    Microsoft.JSInterop.IJSObjectReference>(
+                    "import", "./js/payment-browser.js");
+
+            var checkout = await module.InvokeAsync<JsonElement>(
+                "startCheckout", ticket, billing);
+
+            var status = checkout.GetProperty("status").GetInt32();
+
+            if (status != 200)
+            {
+                message = status switch
+                {
+                    400 => "Fatura veya profil bilgilerini kontrol edin.",
+                    401 => "Odeme yetkilendirmesi gecersiz veya suresi dolmus.",
+                    403 => "Odeme baglantisina izin verilmedi.",
+                    409 => "Mevcut odeme oturumunuz kontrol ediliyor.",
+                    503 => "Odeme sistemi su anda kullanilamiyor.",
+                    _ => "Odeme oturumu baslatilamadi."
+                };
+
+                return;
+            }
+
+            var paymentPageUrl = checkout
+                .GetProperty("paymentPageUrl").GetString();
+
+            if (!Uri.TryCreate(paymentPageUrl,
+                    UriKind.Absolute, out var uri) ||
+                uri.Scheme != Uri.UriSchemeHttps ||
+                uri.Host != "sandbox-cpp.iyzipay.com" ||
+                !uri.IsDefaultPort ||
+                !string.IsNullOrEmpty(uri.UserInfo))
+            {
+                message = "Güvenli ödeme adresi doğrulanamadı.";
+                return;
+            }
+
+            billing = new();
+            selectedPlan = null;
+
+            Nav.NavigateTo(uri.AbsoluteUri, forceLoad: true);
+        }
+        catch (Exception)
+        {
+            message = "Ödeme işlemi başlatılamadı.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
 
     private string? currentPlan;
     private string message = "";
@@ -178,10 +443,17 @@
             }
             else
             {
-                message =
-                    $"{plan.Name} paketini seçtiniz. " +
-                    "Ödeme sistemi henüz etkin değil. " +
-                    "Aboneliğiniz değiştirilmedi.";
+                if (currentPlan is not null &&
+                    currentPlan != "Free" &&
+                    currentPlan != plan.Code)
+                {
+                    message = "Aktif ücretli paketiniz devam ediyor.";
+                    return;
+                }
+
+                selectedPlan = plan;
+                billing = new();
+                message = "";
             }
         }
         catch (Exception ex)

@@ -68,6 +68,149 @@ public sealed class PaymentOrdersController : ControllerBase
         }
     }
 
+
+    [HttpPost("{orderNumber}/browser-ticket")]
+    public async Task<IActionResult> IssueBrowserTicket(
+        string orderNumber,
+        CancellationToken cancellationToken)
+    {
+        var userId = GetUserId();
+
+        if (userId is null)
+            return Unauthorized();
+
+        var environment = HttpContext.RequestServices
+            .GetRequiredService<Microsoft.AspNetCore.Hosting.IWebHostEnvironment>();
+
+        var configuration = HttpContext.RequestServices
+            .GetRequiredService<IConfiguration>();
+
+        if (environment.EnvironmentName != "Development" ||
+            !configuration.GetValue<bool>("Iyzico:Enabled"))
+            return StatusCode(503);
+
+        if (string.IsNullOrWhiteSpace(orderNumber) ||
+            orderNumber.Length > 64)
+            return BadRequest();
+
+        var order = await _orders.GetUserOrderAsync(
+            userId.Value,
+            orderNumber,
+            cancellationToken);
+
+        if (order is null)
+            return NotFound();
+
+        if (order.UserId != userId.Value ||
+            order.Status != "Pending" ||
+            order.OrderType != "Subscription" ||
+            order.Currency != "TRY" ||
+            order.Quantity != 1 ||
+            order.AmountMinor <= 0 ||
+            order.ExpiresAt <= DateTime.UtcNow)
+            return Conflict();
+
+        var tickets = HttpContext.RequestServices
+            .GetRequiredService<
+                REAL_ESTATE_CLEAN.Infrastructure.Payments.PaymentBrowserTicketStore>();
+
+        try
+        {
+            var ticket = tickets.Issue(
+                userId.Value,
+                order.OrderNumber);
+
+            return Ok(new { ticket });
+        }
+        catch (InvalidOperationException)
+        {
+            return StatusCode(503);
+        }
+    }
+
+    [AllowAnonymous]
+    [HttpPost("browser-checkout")]
+    [Consumes("application/json")]
+    [RequestSizeLimit(16384)]
+    public async Task<IActionResult> StartBrowserCheckout(
+        [FromBody] BrowserCheckoutRequest request,
+        [FromServices]
+        REAL_ESTATE_CLEAN.Infrastructure.Payments.IyzicoCheckoutStartService checkout,
+        CancellationToken cancellationToken)
+    {
+        var environment = HttpContext.RequestServices
+            .GetRequiredService<Microsoft.AspNetCore.Hosting.IWebHostEnvironment>();
+
+        var configuration = HttpContext.RequestServices
+            .GetRequiredService<IConfiguration>();
+
+        if (environment.EnvironmentName != "Development" ||
+            !configuration.GetValue<bool>("Iyzico:Enabled"))
+            return StatusCode(503);
+
+        var origin = Request.Headers["Origin"];
+
+        if (origin.Count != 1 ||
+            origin.ToString() != "http://127.0.0.1:5198")
+            return StatusCode(403);
+
+        if (request.Billing is null)
+            return BadRequest();
+
+        var buyerIp = HttpContext.Connection.RemoteIpAddress;
+
+        if (buyerIp is null)
+            return BadRequest();
+
+        if (buyerIp.IsIPv4MappedToIPv6)
+            buyerIp = buyerIp.MapToIPv4();
+
+        if (buyerIp.Equals(System.Net.IPAddress.Any) ||
+            buyerIp.Equals(System.Net.IPAddress.IPv6Any) ||
+            buyerIp.Equals(System.Net.IPAddress.None))
+            return BadRequest();
+
+        var tickets = HttpContext.RequestServices
+            .GetRequiredService<
+                REAL_ESTATE_CLEAN.Infrastructure.Payments.PaymentBrowserTicketStore>();
+
+        if (!tickets.TryConsume(
+                request.Ticket,
+                out var userId,
+                out var orderNumber))
+            return Unauthorized();
+
+        try
+        {
+            var paymentPageUrl = await checkout.StartAsync(
+                userId,
+                orderNumber,
+                request.Billing,
+                buyerIp,
+                cancellationToken);
+
+            return Ok(new { paymentPageUrl });
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return NotFound();
+        }
+        catch (ArgumentException)
+        {
+            return BadRequest();
+        }
+        catch (InvalidOperationException)
+        {
+            return Conflict();
+        }
+    }
+
+    [HttpPost("{orderNumber}/checkout")]
+    public IActionResult LegacyCheckoutDisabled()
+    {
+        return StatusCode(410);
+    }
+
     [HttpGet("{orderNumber}")]
     public async Task<IActionResult> GetOrder(
         string orderNumber,
@@ -128,4 +271,12 @@ public sealed class PaymentOrdersController : ControllerBase
 public sealed class CreateSubscriptionOrderRequest
 {
     public string PlanCode { get; set; } = string.Empty;
+}
+
+
+public sealed class BrowserCheckoutRequest
+{
+    public string? Ticket { get; set; }
+
+    public PaymentBillingDetails? Billing { get; set; }
 }
