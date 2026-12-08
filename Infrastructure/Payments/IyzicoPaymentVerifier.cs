@@ -126,6 +126,12 @@ public sealed class IyzicoPaymentVerifier : IPaymentVerifier
                 secretKey))
             return null;
 
+        var verifiedAtUtc = DateTime.UtcNow;
+
+        if (!IyzicoVerificationContextValidator.Verify(
+                order, session, verifiedAtUtc))
+            return null;
+
         if (report?.Payments is null ||
             report.Payments.Count != 1)
             return null;

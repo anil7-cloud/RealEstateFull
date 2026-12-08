@@ -10,6 +10,9 @@ public sealed class IyzicoOptionsFactory
     private const string SandboxUrl =
         "https://sandbox-api.iyzipay.com";
 
+    private const string ProductionUrl =
+        "https://api.iyzipay.com";
+
     public IyzicoOptionsFactory(
         IConfiguration configuration)
     {
@@ -22,10 +25,34 @@ public sealed class IyzicoOptionsFactory
     public Options Create()
     {
         if (!IsEnabled)
-        {
             throw new InvalidOperationException(
                 "Iyzico payments are disabled.");
-        }
+
+        var mode =
+            _configuration["Iyzico:Mode"] ?? "Sandbox";
+
+        var expectedUrl = mode switch
+        {
+            "Sandbox" => SandboxUrl,
+            "Production" => ProductionUrl,
+            _ => throw new InvalidOperationException(
+                "Invalid Iyzico mode.")
+        };
+
+        var baseUrl =
+            _configuration["Iyzico:BaseUrl"]
+            ?? expectedUrl;
+
+        if (!string.Equals(
+                baseUrl,
+                expectedUrl,
+                StringComparison.Ordinal))
+            throw new InvalidOperationException(
+                "Invalid Iyzico endpoint.");
+
+        if (mode == "Production")
+            throw new InvalidOperationException(
+                "Production payment verification is locked.");
 
         var apiKey =
             _configuration["Iyzico:ApiKey"];
@@ -33,31 +60,16 @@ public sealed class IyzicoOptionsFactory
         var secretKey =
             _configuration["Iyzico:SecretKey"];
 
-        var baseUrl =
-            _configuration["Iyzico:BaseUrl"]
-            ?? SandboxUrl;
-
-        if (!string.Equals(
-                baseUrl,
-                SandboxUrl,
-                StringComparison.Ordinal))
-        {
-            throw new InvalidOperationException(
-                "Only Iyzico sandbox is allowed.");
-        }
-
         if (string.IsNullOrWhiteSpace(apiKey) ||
             string.IsNullOrWhiteSpace(secretKey))
-        {
             throw new InvalidOperationException(
                 "Iyzico credentials are missing.");
-        }
 
         return new Options
         {
             ApiKey = apiKey,
             SecretKey = secretKey,
-            BaseUrl = SandboxUrl
+            BaseUrl = expectedUrl
         };
     }
 }
