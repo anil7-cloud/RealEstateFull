@@ -13,7 +13,8 @@ internal static class IyzicoReportingVerificationValidator
         CheckoutForm? checkout,
         PaymentOrder? order,
         PaymentCheckoutSession? session,
-        string? secretKey)
+        string? secretKey,
+        bool sandboxCompatibility = false)
     {
         if (request is null ||
             report is null ||
@@ -48,6 +49,7 @@ internal static class IyzicoReportingVerificationValidator
                 checkout,
                 order,
                 session,
-                secretKey);
+                secretKey,
+                sandboxCompatibility);
     }
 }

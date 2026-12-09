@@ -12,7 +12,8 @@ internal static class IyzicoTransactionDetailValidator
         CheckoutForm? checkout,
         PaymentOrder? order,
         PaymentCheckoutSession? session,
-        string? secretKey)
+        string? secretKey,
+        bool sandboxCompatibility = false)
     {
         if (report is null ||
             checkout is null ||
@@ -59,10 +60,16 @@ internal static class IyzicoTransactionDetailValidator
                 payment.PaymentConversationId,
                 session.ConversationId,
                 StringComparison.Ordinal) ||
-            !string.Equals(
+            (!string.Equals(
                 payment.BasketId,
                 order.OrderNumber,
-                StringComparison.Ordinal))
+                StringComparison.Ordinal) &&
+             !(sandboxCompatibility &&
+               !string.IsNullOrWhiteSpace(payment.BasketId) &&
+               payment.BasketId.Length <= 19 &&
+               payment.BasketId.All(c => c >= '0' && c <= '9') &&
+               long.TryParse(payment.BasketId, out var sandboxBasketId) &&
+               sandboxBasketId > 0)))
         {
             return false;
         }
@@ -86,6 +93,12 @@ internal static class IyzicoTransactionDetailValidator
             !IyzicoPaymentMatchValidator.MatchesAmount(
                 payment.PaidPrice,
                 order.AmountMinor))
+        {
+            return false;
+        }
+
+        if (sandboxCompatibility &&
+            payment.PaymentRefundStatus != "NOT_REFUNDED")
         {
             return false;
         }
@@ -117,10 +130,12 @@ internal static class IyzicoTransactionDetailValidator
         var item = payment.ItemTransactions[0];
 
         if (item is null ||
-            !string.Equals(
+            (!string.Equals(
                 item.ItemId,
                 order.OrderNumber,
-                StringComparison.Ordinal) ||
+                StringComparison.Ordinal) &&
+             !(sandboxCompatibility &&
+               string.IsNullOrEmpty(item.ItemId))) ||
             string.IsNullOrWhiteSpace(
                 item.PaymentTransactionId))
         {

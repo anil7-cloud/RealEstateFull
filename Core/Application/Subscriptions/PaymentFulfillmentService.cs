@@ -75,11 +75,42 @@ public sealed class PaymentFulfillmentService
 
             var now = DateTime.UtcNow;
 
-            if (verification.PaidAtUtc.Kind != DateTimeKind.Utc ||
-                verification.PaidAtUtc < order.CreatedAt ||
-                verification.PaidAtUtc > order.ExpiresAt ||
-                verification.PaidAtUtc > now)
-                return false;
+            if (verification.VerifiedAtUtc.HasValue)
+            {
+                var observation = verification.VerifiedAtUtc.Value;
+
+                if (observation.Kind != DateTimeKind.Utc ||
+                    observation < order.CreatedAt ||
+                    observation > now ||
+                    (verification.PaidAtUtc.HasValue &&
+                     observation < verification.PaidAtUtc.Value))
+                    return false;
+            }
+
+            if (verification.PaidAtUtc.HasValue)
+            {
+                var paidAt = verification.PaidAtUtc.Value;
+
+                if (paidAt.Kind != DateTimeKind.Utc ||
+                    paidAt < order.CreatedAt ||
+                    paidAt > order.ExpiresAt ||
+                    paidAt > now)
+                    return false;
+            }
+            else
+            {
+                if (verification.Provider != "Iyzico" ||
+                    !verification.VerifiedAtUtc.HasValue)
+                    return false;
+
+                var verifiedAt = verification.VerifiedAtUtc.Value;
+
+                if (verifiedAt.Kind != DateTimeKind.Utc ||
+                    verifiedAt < order.CreatedAt ||
+                    verifiedAt >= order.ExpiresAt ||
+                    verifiedAt > now)
+                    return false;
+            }
 
             var duplicate = await _db.PaymentOrders.AnyAsync(
                 x => x.Id != order.Id &&
@@ -175,6 +206,28 @@ public sealed class PaymentFulfillmentService
                     return false;
                 }
 
+                if (!verification.PaidAtUtc.HasValue)
+                {
+                    var verifiedAt = verification.VerifiedAtUtc!.Value;
+
+                    if (session.CreatedAt.Kind == DateTimeKind.Local ||
+                        session.ExpiresAt.Kind == DateTimeKind.Local ||
+                        order.CreatedAt.Kind == DateTimeKind.Local ||
+                        order.ExpiresAt.Kind == DateTimeKind.Local ||
+                        !PaymentObservationValidator.Verify(
+                            DateTime.SpecifyKind(order.CreatedAt, DateTimeKind.Utc),
+                            DateTime.SpecifyKind(order.ExpiresAt, DateTimeKind.Utc),
+                            DateTime.SpecifyKind(session.CreatedAt, DateTimeKind.Utc),
+                            DateTime.SpecifyKind(session.ExpiresAt, DateTimeKind.Utc),
+                            verifiedAt,
+                            now))
+                    {
+                        await transaction.RollbackAsync(cancellationToken);
+                        _db.ChangeTracker.Clear();
+                        return false;
+                    }
+                }
+
                 if (session.Status == PaymentCheckoutStates.Ready)
                 {
                     var transitioned = await _db
@@ -210,7 +263,7 @@ public sealed class PaymentFulfillmentService
 
                 session.Status = PaymentCheckoutStates.Completed;
                 session.CompletedAt = now;
-                session.LastVerifiedAt = now;
+                session.LastVerifiedAt = verification.VerifiedAtUtc ?? now;
             }
 
             await _db.SaveChangesAsync(cancellationToken);

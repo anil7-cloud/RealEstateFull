@@ -60,9 +60,7 @@ internal static class IyzicoVerificationContextValidator
             sessionCreated >= sessionExpires ||
             sessionCreated < orderCreated ||
             sessionCreated > nowUtc ||
-            sessionExpires > orderExpires ||
-            nowUtc >= orderExpires ||
-            nowUtc >= sessionExpires)
+            sessionExpires > orderExpires)
             return false;
 
         return true;

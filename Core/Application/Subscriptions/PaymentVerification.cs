@@ -7,7 +7,8 @@ public sealed record PaymentVerificationResult(
     string ProviderTransactionId,
     long AmountMinor,
     string Currency,
-    DateTime PaidAtUtc
+    DateTime? PaidAtUtc,
+    DateTime? VerifiedAtUtc = null
 );
 
 public interface IPaymentVerifier

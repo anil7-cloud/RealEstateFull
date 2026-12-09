@@ -123,8 +123,15 @@ public sealed class IyzicoPaymentVerifier : IPaymentVerifier
                 checkout,
                 order,
                 session,
-                secretKey))
+                secretKey,
+                sandboxCompatibility:
+                    (_configuration["Iyzico:Mode"] ?? "Sandbox") == "Sandbox" &&
+                    _configuration["Iyzico:BaseUrl"] ==
+                        "https://sandbox-api.iyzipay.com" &&
+                    _configuration.GetValue<bool>("Iyzico:Enabled")))
             return null;
+
+        cancellationToken.ThrowIfCancellationRequested();
 
         var verifiedAtUtc = DateTime.UtcNow;
 
@@ -132,26 +139,38 @@ public sealed class IyzicoPaymentVerifier : IPaymentVerifier
                 order, session, verifiedAtUtc))
             return null;
 
-        if (report?.Payments is null ||
-            report.Payments.Count != 1)
-            return null;
-
         if (!IyzicoStoredUtcValidator.TryNormalize(
-                order.CreatedAt, out var createdAtUtc) ||
+                order.CreatedAt, out var orderCreatedUtc) ||
             !IyzicoStoredUtcValidator.TryNormalize(
-                order.ExpiresAt, out var expiresAtUtc))
+                order.ExpiresAt, out var orderExpiresUtc) ||
+            !IyzicoStoredUtcValidator.TryNormalize(
+                session!.CreatedAt, out var sessionCreatedUtc) ||
+            !IyzicoStoredUtcValidator.TryNormalize(
+                session.ExpiresAt, out var sessionExpiresUtc))
             return null;
 
-        if (!IyzicoPaymentTimestampValidator.TryValidate(
-                report.Payments[0].CreatedDate,
-                createdAtUtc,
-                expiresAtUtc,
-                DateTime.UtcNow,
-                out var paidAtUtc))
+        if (!PaymentObservationValidator.Verify(
+                orderCreatedUtc,
+                orderExpiresUtc,
+                sessionCreatedUtc,
+                sessionExpiresUtc,
+                verifiedAtUtc,
+                DateTime.UtcNow))
             return null;
 
-        // Fail closed until authoritative payment time
-        // and reporting semantics are confirmed.
-        return null;
+        if ((_configuration["Iyzico:Mode"] ?? "Sandbox") != "Sandbox")
+            return null;
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        return new PaymentVerificationResult(
+            IsVerified: true,
+            Provider: "Iyzico",
+            OrderNumber: order.OrderNumber,
+            ProviderTransactionId: checkout!.PaymentId,
+            AmountMinor: order.AmountMinor,
+            Currency: order.Currency,
+            PaidAtUtc: null,
+            VerifiedAtUtc: verifiedAtUtc);
     }
 }
