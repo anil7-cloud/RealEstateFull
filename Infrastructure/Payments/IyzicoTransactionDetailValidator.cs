@@ -97,8 +97,7 @@ internal static class IyzicoTransactionDetailValidator
             return false;
         }
 
-        if (sandboxCompatibility &&
-            payment.PaymentRefundStatus != "NOT_REFUNDED")
+        if (payment.PaymentRefundStatus != "NOT_REFUNDED")
         {
             return false;
         }

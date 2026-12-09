@@ -216,7 +216,10 @@ public sealed class IyzicoCheckoutStartService
 
             if (!IyzicoPaymentPageValidator.Verify(
                     response.PaymentPageUrl,
-                    response.Token))
+                    response.Token,
+                    options.BaseUrl == "https://api.iyzipay.com"
+                        ? "Production"
+                        : "Sandbox"))
             {
                 throw new InvalidOperationException(
                     "Invalid payment page.");

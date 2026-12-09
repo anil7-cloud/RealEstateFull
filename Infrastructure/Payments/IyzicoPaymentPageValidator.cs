@@ -7,10 +7,24 @@ public static class IyzicoPaymentPageValidator
     private const string SandboxHost =
         "sandbox-cpp.iyzipay.com";
 
+    private const string ProductionHost =
+        "cpp.iyzipay.com";
+
     internal static bool Verify(
         string? paymentPageUrl,
-        string? expectedToken)
+        string? expectedToken,
+        string mode = "Sandbox")
     {
+        var expectedHost = mode switch
+        {
+            "Sandbox" => SandboxHost,
+            "Production" => ProductionHost,
+            _ => null
+        };
+
+        if (expectedHost is null)
+            return false;
+
         if (string.IsNullOrWhiteSpace(paymentPageUrl) ||
             paymentPageUrl.Length > 4096 ||
             string.IsNullOrWhiteSpace(expectedToken) ||
@@ -35,7 +49,7 @@ public static class IyzicoPaymentPageValidator
         if (uri.Scheme != Uri.UriSchemeHttps ||
             !string.Equals(
                 uri.Host,
-                SandboxHost,
+                expectedHost,
                 StringComparison.OrdinalIgnoreCase) ||
             !uri.IsDefaultPort ||
             !string.IsNullOrEmpty(uri.UserInfo) ||

@@ -1,5 +1,10 @@
 export async function startCheckout(ticket, billing) {
-    if (window.location.origin !== "http://127.0.0.1:5198") {
+    const allowedOrigins = [
+        "http://127.0.0.1:5198",
+        "https://realestatefull.onrender.com"
+    ];
+
+    if (!allowedOrigins.includes(window.location.origin)) {
         return { status: 403 };
     }
 

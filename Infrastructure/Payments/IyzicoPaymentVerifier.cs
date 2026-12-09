@@ -66,6 +66,15 @@ public sealed class IyzicoPaymentVerifier : IPaymentVerifier
         if (!_configuration.GetValue<bool>("Iyzico:Enabled"))
             return null;
 
+        var mode = _configuration["Iyzico:Mode"] ?? "Sandbox";
+
+        if (mode != "Sandbox")
+            return null;
+
+        if (_configuration["Iyzico:BaseUrl"] !=
+            "https://sandbox-api.iyzipay.com")
+            return null;
+
         var secretKey = _configuration["Iyzico:SecretKey"];
 
         if (string.IsNullOrWhiteSpace(secretKey))

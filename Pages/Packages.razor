@@ -354,12 +354,22 @@
             var paymentPageUrl = checkout
                 .GetProperty("paymentPageUrl").GetString();
 
-            if (!Uri.TryCreate(paymentPageUrl,
+            var paymentHost = Configuration["Iyzico:Mode"] switch
+            {
+                null or "Sandbox" => "sandbox-cpp.iyzipay.com",
+                "Production" => "cpp.iyzipay.com",
+                _ => null
+            };
+
+            if (paymentHost is null ||
+                !Uri.TryCreate(paymentPageUrl,
                     UriKind.Absolute, out var uri) ||
                 uri.Scheme != Uri.UriSchemeHttps ||
-                uri.Host != "sandbox-cpp.iyzipay.com" ||
+                uri.Host != paymentHost ||
                 !uri.IsDefaultPort ||
-                !string.IsNullOrEmpty(uri.UserInfo))
+                !string.IsNullOrEmpty(uri.UserInfo) ||
+                !string.IsNullOrEmpty(uri.Fragment) ||
+                uri.AbsolutePath != "/")
             {
                 message = "Güvenli ödeme adresi doğrulanamadı.";
                 return;
