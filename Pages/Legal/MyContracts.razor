@@ -1,0 +1,283 @@
+@page "/my-contracts"
+@using System.Net.Http.Headers
+@using System.Net.Http.Json
+@using Microsoft.JSInterop
+@using Microsoft.Extensions.Hosting
+@using REAL_ESTATE_CLEAN.Infrastructure.Auth
+
+@inject CurrentUserService CurrentUser
+@inject IConfiguration Configuration
+@inject Microsoft.AspNetCore.Hosting.IWebHostEnvironment HostEnvironment
+@inject IJSRuntime JS
+
+<PageTitle>Sözleşmelerim | Estarelq</PageTitle>
+
+<div class="container py-5">
+
+    <h1>Sözleşmelerim</h1>
+
+    <p class="text-muted">
+        Onayladığınız sözleşmeleri görüntüleyebilir
+        ve PDF olarak indirebilirsiniz.
+    </p>
+
+    @if (!CurrentUser.IsAuthenticated)
+    {
+        <div class="alert alert-info">
+            Sözleşmelerinizi görmek için giriş yapınız.
+        </div>
+
+        <a href="/login" class="btn btn-primary">
+            Giriş Yap
+        </a>
+    }
+    else
+    {
+        <button class="btn btn-outline-primary mb-3"
+                disabled="@busy"
+                @onclick="Load">
+            Sözleşmelerimi Listele / Yenile
+        </button>
+
+        @if (busy)
+        {
+            <p>İşlem devam ediyor...</p>
+        }
+
+        @if (!string.IsNullOrWhiteSpace(message))
+        {
+            <div class="alert alert-info" role="status">
+                @message
+            </div>
+        }
+
+        @if (documents.Count > 0)
+        {
+            <div class="table-responsive">
+                <table class="table table-striped align-middle">
+                    <thead>
+                        <tr>
+                            <th>Belge</th>
+                            <th>Sipariş</th>
+                            <th>Sürüm</th>
+                            <th>Onay tarihi (UTC)</th>
+                            <th>İndir</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var document in documents)
+                        {
+                            <tr>
+                                <td>@Title(document.DocumentType)</td>
+                                <td>@document.OrderNumber</td>
+                                <td>@document.DocumentVersion</td>
+                                <td>
+                                    @document.AcceptedAtUtc.ToString("dd.MM.yyyy HH:mm")
+                                </td>
+                                <td>
+                                    <button class="btn btn-primary btn-sm"
+                                            disabled="@busy"
+                                            @onclick="() => Download(document.Id)">
+                                        PDF İndir
+                                    </button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="d-flex gap-2 align-items-center">
+                <button class="btn btn-outline-secondary"
+                        disabled="@(busy || page <= 1)"
+                        @onclick="Previous">
+                    Önceki
+                </button>
+
+                <span>Sayfa @(page)</span>
+
+                <button class="btn btn-outline-secondary"
+                        disabled="@(busy || page * 20 >= total)"
+                        @onclick="Next">
+                    Sonraki
+                </button>
+            </div>
+        }
+    }
+
+    <a href="/packages" class="btn btn-secondary mt-4">
+        Abonelik Paketleri
+    </a>
+
+</div>
+
+@code {
+    private List<ContractItem> documents = new();
+    private bool busy;
+    private string message = "";
+    private int page = 1;
+    private int total;
+
+    private HttpClient CreateClient()
+    {
+        if (!CurrentUser.IsAuthenticated ||
+            string.IsNullOrWhiteSpace(CurrentUser.AccessToken))
+        {
+            throw new UnauthorizedAccessException();
+        }
+
+        var apiBase = Configuration["Payments:ApiBaseUrl"]
+            ?? "https://realestatefull.onrender.com/";
+
+        if (apiBase != "https://realestatefull.onrender.com/" &&
+            !(HostEnvironment.IsDevelopment() &&
+              apiBase == "http://127.0.0.1:5198/"))
+        {
+            throw new InvalidOperationException();
+        }
+
+        var client = new HttpClient(
+            new HttpClientHandler
+            {
+                AllowAutoRedirect = false
+            });
+
+        client.BaseAddress = new Uri(apiBase);
+        client.Timeout = TimeSpan.FromSeconds(60);
+
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue(
+                "Bearer", CurrentUser.AccessToken);
+
+        return client;
+    }
+
+    private async Task Load()
+    {
+        if (busy)
+            return;
+
+        busy = true;
+        message = "";
+        documents.Clear();
+        total = 0;
+
+        try
+        {
+            using var client = CreateClient();
+
+            using var response = await client.GetAsync(
+                $"api/legal-documents?page={page}&pageSize=20");
+
+            if (!response.IsSuccessStatusCode)
+            {
+                message = "Sözleşmeler yüklenemedi. Oturumunuzu kontrol edin.";
+                return;
+            }
+
+            var result = await response.Content
+                .ReadFromJsonAsync<ContractResult>();
+
+            documents = result?.Items ?? new();
+            total = result?.Total ?? 0;
+
+            if (documents.Count == 0)
+                message = "Bu sayfada kayıtlı sözleşme bulunamadı.";
+        }
+        catch
+        {
+            message = "Sözleşmelere şu anda erişilemiyor.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task Download(long id)
+    {
+        if (busy || id <= 0 ||
+            !documents.Any(x => x.Id == id))
+            return;
+
+        busy = true;
+        message = "";
+
+        try
+        {
+            using var client = CreateClient();
+
+            using var response = await client.GetAsync(
+                $"api/legal-documents/{id}/pdf",
+                HttpCompletionOption.ResponseHeadersRead);
+
+            if (!response.IsSuccessStatusCode ||
+                response.Content.Headers.ContentType?.MediaType
+                    != "application/pdf")
+            {
+                message = "PDF indirilemedi.";
+                return;
+            }
+
+            await using var source =
+                await response.Content.ReadAsStreamAsync();
+
+            using var reference =
+                new DotNetStreamReference(source);
+
+            await JS.InvokeVoidAsync(
+                "estarelqDownloadContract",
+                $"estarelq-contract-{id}.pdf",
+                reference);
+        }
+        catch
+        {
+            message = "PDF indirme işlemi tamamlanamadı.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task Previous()
+    {
+        if (busy || page <= 1)
+            return;
+
+        page--;
+        await Load();
+    }
+
+    private async Task Next()
+    {
+        if (busy || page * 20 >= total)
+            return;
+
+        page++;
+        await Load();
+    }
+
+    private static string Title(string type) => type switch
+    {
+        "Terms" => "Kullanım Koşulları",
+        "DistanceSales" => "Mesafeli Satış Sözleşmesi",
+        "PreInformation" => "Ön Bilgilendirme Formu",
+        _ => "Sözleşme"
+    };
+
+    public sealed class ContractResult
+    {
+        public int Total { get; set; }
+        public List<ContractItem> Items { get; set; } = new();
+    }
+
+    public sealed class ContractItem
+    {
+        public long Id { get; set; }
+        public string OrderNumber { get; set; } = "";
+        public string DocumentType { get; set; } = "";
+        public string DocumentVersion { get; set; } = "";
+        public DateTime AcceptedAtUtc { get; set; }
+    }
+}

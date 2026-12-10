@@ -5,6 +5,11 @@ namespace REAL_ESTATE_CLEAN.Core.Persistence;
 public class AppDbContext : DbContext
 {
 
+    public DbSet<LegalEmailDelivery> LegalEmailDeliveries
+        => Set<LegalEmailDelivery>();
+
+
+
     public DbSet<PropertyMatchSalesAutomationExecutionRecord>
         PropertyMatchSalesAutomationExecutions
         => Set<PropertyMatchSalesAutomationExecutionRecord>();
@@ -434,6 +439,24 @@ public class AppDbContext : DbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+
+        modelBuilder.Entity<LegalEmailDelivery>()
+            .HasOne<PaymentOrder>()
+            .WithMany()
+            .HasForeignKey(x => x.PaymentOrderId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<LegalEmailDelivery>()
+            .HasIndex(x => new
+            {
+                x.Status,
+                x.NextAttemptAtUtc
+            });
+
+        modelBuilder.Entity<LegalEmailDelivery>()
+            .Property(x => x.PaymentOrderId)
+            .ValueGeneratedNever();
+
 
         modelBuilder.Entity<LegalAcceptance>()
             .HasIndex(x => new

@@ -602,6 +602,22 @@ builder.Services.AddSingleton<REAL_ESTATE_CLEAN.Infrastructure.Legal.LegalDocume
 builder.Services.AddScoped<REAL_ESTATE_CLEAN.Infrastructure.Legal.LegalAcceptanceService>();
 builder.Services.AddScoped<REAL_ESTATE_CLEAN.Infrastructure.Legal.LegalCheckoutGuard>();
 
+
+PdfSharp.Fonts.GlobalFontSettings.FontResolver =
+    new REAL_ESTATE_CLEAN.Infrastructure.Legal.LegalFontResolver(
+        Path.Combine(AppContext.BaseDirectory, "LegalFonts"));
+
+builder.Services.AddSingleton<
+    REAL_ESTATE_CLEAN.Infrastructure.Legal.LegalPdfService>();
+
+
+builder.Services.AddScoped<
+    REAL_ESTATE_CLEAN.Infrastructure.Legal.LegalEmailService>();
+
+
+builder.Services.AddHostedService<
+    REAL_ESTATE_CLEAN.Infrastructure.Legal.LegalEmailWorker>();
+
 var app = builder.Build();
 
 app.UseMiddleware<

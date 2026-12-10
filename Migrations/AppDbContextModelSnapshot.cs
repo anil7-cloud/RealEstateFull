@@ -7692,6 +7692,42 @@ namespace REAL_ESTATE_CLEAN.Migrations
                     b.ToTable("LegalAcceptances");
                 });
 
+            modelBuilder.Entity("REAL_ESTATE_CLEAN.Core.Persistence.LegalEmailDelivery", b =>
+                {
+                    b.Property<long>("PaymentOrderId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("LeaseToken")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("LeaseUntilUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("NextAttemptAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("SentAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("PaymentOrderId");
+
+                    b.HasIndex("Status", "NextAttemptAtUtc");
+
+                    b.ToTable("LegalEmailDeliveries");
+                });
+
             modelBuilder.Entity("REAL_ESTATE_CLEAN.Core.Persistence.MaintenanceRequest", b =>
                 {
                     b.Property<int>("Id")
@@ -10690,6 +10726,15 @@ namespace REAL_ESTATE_CLEAN.Migrations
                         .WithMany()
                         .HasForeignKey("PaymentOrderId", "UserId")
                         .HasPrincipalKey("Id", "UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("REAL_ESTATE_CLEAN.Core.Persistence.LegalEmailDelivery", b =>
+                {
+                    b.HasOne("REAL_ESTATE_CLEAN.Core.Persistence.PaymentOrder", null)
+                        .WithMany()
+                        .HasForeignKey("PaymentOrderId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
