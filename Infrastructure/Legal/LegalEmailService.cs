@@ -24,7 +24,15 @@ public sealed class LegalEmailService
         _configuration = configuration;
     }
 
-    public async Task<bool> SendAsync(
+    public Task<bool> SendAsync(
+        long orderId,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(false);
+    }
+
+    private async Task<bool> SendVerifiedAsync(
         long orderId,
         CancellationToken cancellationToken = default)
     {
