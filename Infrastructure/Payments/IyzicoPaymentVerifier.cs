@@ -100,6 +100,11 @@ public sealed class IyzicoPaymentVerifier : IPaymentVerifier
                 order, session, DateTime.UtcNow))
             return null;
 
+        if (order.PaymentEnvironment != "Sandbox" ||
+            session is null ||
+            session.PaymentEnvironment != "Sandbox")
+            return null;
+
         var request = IyzicoRetrieveRequestFactory.Create(
             order, session, DateTime.UtcNow);
 

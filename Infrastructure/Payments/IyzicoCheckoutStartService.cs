@@ -169,6 +169,45 @@ public sealed class IyzicoCheckoutStartService
             if (order is null)
                 throw new InvalidOperationException();
 
+            if (options.BaseUrl != "https://sandbox-api.iyzipay.com")
+                throw new InvalidOperationException(
+                    "Production checkout remains disabled.");
+
+            await using (var environmentTransaction =
+                await db.Database.BeginTransactionAsync(cancellationToken))
+            {
+                var updatedOrder = await db.PaymentOrders
+                    .Where(x =>
+                        x.Id == order.Id &&
+                        x.UserId == userId &&
+                        x.Status == "Pending" &&
+                        (x.PaymentEnvironment == "Unknown" ||
+                         x.PaymentEnvironment == "Sandbox"))
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(x => x.PaymentEnvironment, "Sandbox"),
+                        cancellationToken);
+
+                var updatedSession = await db.PaymentCheckoutSessions
+                    .Where(x =>
+                        x.Id == session.Id &&
+                        x.PaymentOrderId == order.Id &&
+                        x.UserId == userId &&
+                        x.Status == "Initializing" &&
+                        x.PaymentEnvironment == "Unknown")
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(x => x.PaymentEnvironment, "Sandbox"),
+                        cancellationToken);
+
+                if (updatedOrder != 1 || updatedSession != 1)
+                    throw new InvalidOperationException(
+                        "Payment environment could not be secured.");
+
+                await environmentTransaction.CommitAsync(cancellationToken);
+            }
+
+            order.PaymentEnvironment = "Sandbox";
+            session.PaymentEnvironment = "Sandbox";
+
             var request = IyzicoCheckoutRequestFactory.Create(
                 order,
                 session,
