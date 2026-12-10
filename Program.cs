@@ -864,6 +864,7 @@ app.MapControllers()
             "AiCustomerRankingController",
             "MediaSessionController",
             "PaymentOrdersController",
+            "LegalDocumentsController",
             "PropertyController",
             "PropertyMediaController",
             "PropertyMediaUploadController",
