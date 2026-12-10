@@ -171,7 +171,16 @@
 
             if (!response.IsSuccessStatusCode)
             {
-                message = "Sözleşmeler yüklenemedi. Oturumunuzu kontrol edin.";
+                message = (int)response.StatusCode switch
+                {
+                    401 => "Oturum doğrulanamadı (HTTP 401).",
+                    403 => "Erişim reddedildi (HTTP 403).",
+                    404 => "Sözleşme API adresi bulunamadı (HTTP 404).",
+                    429 => "İstek sınırı aşıldı (HTTP 429).",
+                    500 => "Sunucu hatası (HTTP 500).",
+                    503 => "Servis kullanılamıyor (HTTP 503).",
+                    _ => $"Sözleşmeler yüklenemedi (HTTP {(int)response.StatusCode})."
+                };
                 return;
             }
 
