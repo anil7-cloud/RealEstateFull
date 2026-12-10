@@ -7645,6 +7645,53 @@ namespace REAL_ESTATE_CLEAN.Migrations
                     b.ToTable("LeaseAgreements");
                 });
 
+            modelBuilder.Entity("REAL_ESTATE_CLEAN.Core.Persistence.LegalAcceptance", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("AcceptedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DocumentContent")
+                        .IsRequired()
+                        .HasMaxLength(200000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DocumentHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DocumentType")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DocumentVersion")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("PaymentOrderId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("PaymentOrderId", "DocumentType")
+                        .IsUnique();
+
+                    b.HasIndex("PaymentOrderId", "UserId");
+
+                    b.ToTable("LegalAcceptances");
+                });
+
             modelBuilder.Entity("REAL_ESTATE_CLEAN.Core.Persistence.MaintenanceRequest", b =>
                 {
                     b.Property<int>("Id")
@@ -10629,6 +10676,22 @@ namespace REAL_ESTATE_CLEAN.Migrations
                         .IsRequired();
 
                     b.Navigation("Template");
+                });
+
+            modelBuilder.Entity("REAL_ESTATE_CLEAN.Core.Persistence.LegalAcceptance", b =>
+                {
+                    b.HasOne("REAL_ESTATE_CLEAN.Core.Persistence.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("REAL_ESTATE_CLEAN.Core.Persistence.PaymentOrder", null)
+                        .WithMany()
+                        .HasForeignKey("PaymentOrderId", "UserId")
+                        .HasPrincipalKey("Id", "UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("REAL_ESTATE_CLEAN.Core.Persistence.PaymentCheckoutSession", b =>

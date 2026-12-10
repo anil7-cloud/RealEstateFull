@@ -597,6 +597,11 @@ builder.Services.AddScoped<
 builder.Services.AddHostedService<
     REAL_ESTATE_CLEAN.Services.Ai.AutomationScheduledExecutionWorker>();
 
+builder.Services.AddSingleton<REAL_ESTATE_CLEAN.Infrastructure.Legal.LegalReadinessService>();
+builder.Services.AddSingleton<REAL_ESTATE_CLEAN.Infrastructure.Legal.LegalDocumentCatalog>();
+builder.Services.AddScoped<REAL_ESTATE_CLEAN.Infrastructure.Legal.LegalAcceptanceService>();
+builder.Services.AddScoped<REAL_ESTATE_CLEAN.Infrastructure.Legal.LegalCheckoutGuard>();
+
 var app = builder.Build();
 
 app.UseMiddleware<

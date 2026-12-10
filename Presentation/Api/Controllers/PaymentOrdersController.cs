@@ -69,6 +69,72 @@ public sealed class PaymentOrdersController : ControllerBase
     }
 
 
+    [HttpGet("{orderNumber}/legal-documents")]
+    public async Task<IActionResult> GetLegalDocuments(
+        string orderNumber,
+        [FromServices]
+        REAL_ESTATE_CLEAN.Infrastructure.Legal.LegalDocumentCatalog catalog,
+        CancellationToken cancellationToken)
+    {
+        var userId = GetUserId();
+
+        if (userId is null)
+            return Unauthorized();
+
+        var order = await _orders.GetUserOrderAsync(
+            userId.Value, orderNumber, cancellationToken);
+
+        if (order is null)
+            return NotFound();
+
+        if (order.Status != "Pending" ||
+            order.ExpiresAt <= DateTime.UtcNow)
+            return Conflict();
+
+        var documents = new[]
+        {
+            "Terms", "DistanceSales", "PreInformation"
+        }.Select(type =>
+            REAL_ESTATE_CLEAN.Infrastructure.Legal
+                .OrderLegalDocument.Create(
+                    catalog.GetDocument(type), order))
+         .ToArray();
+
+        if (documents.Any(x => x is null))
+            return StatusCode(503);
+
+        return Ok(documents);
+    }
+
+    [HttpPost("{orderNumber}/legal-acceptance")]
+    [RequestSizeLimit(4096)]
+    public async Task<IActionResult> AcceptLegalDocument(
+        string orderNumber,
+        [FromBody] REAL_ESTATE_CLEAN.Infrastructure.Legal.LegalApproval[] request,
+        [FromServices]
+        REAL_ESTATE_CLEAN.Infrastructure.Legal.LegalAcceptanceService acceptance,
+        CancellationToken cancellationToken)
+    {
+        var userId = GetUserId();
+
+        if (userId is null)
+            return Unauthorized();
+
+        var order = await _orders.GetUserOrderAsync(
+            userId.Value, orderNumber, cancellationToken);
+
+        if (order is null)
+            return NotFound();
+
+        var accepted = await acceptance.AcceptAllAsync(
+            userId.Value,
+            order.Id,
+            request,
+            cancellationToken);
+
+        return accepted ? Ok() : Conflict();
+    }
+
     [HttpPost("{orderNumber}/browser-ticket")]
     public async Task<IActionResult> IssueBrowserTicket(
         string orderNumber,
@@ -109,6 +175,24 @@ public sealed class PaymentOrdersController : ControllerBase
             order.AmountMinor <= 0 ||
             order.ExpiresAt <= DateTime.UtcNow)
             return Conflict();
+
+        if (configuration.GetValue<bool>(
+                "Legal:RequireCheckoutAcceptance") ||
+            configuration["Iyzico:Mode"] == "Production")
+        {
+            var legalGuard = HttpContext.RequestServices
+                .GetRequiredService<
+                    REAL_ESTATE_CLEAN.Infrastructure.Legal.LegalCheckoutGuard>();
+
+            if (!await legalGuard.VerifyAsync(
+                    userId.Value,
+                    order.Id,
+                    cancellationToken))
+                return Conflict(new
+                {
+                    message = "Zorunlu sozlesme onaylari eksik."
+                });
+        }
 
         var tickets = HttpContext.RequestServices
             .GetRequiredService<
@@ -187,6 +271,27 @@ public sealed class PaymentOrdersController : ControllerBase
 
         try
         {
+            if (configuration.GetValue<bool>(
+                    "Legal:RequireCheckoutAcceptance") ||
+                configuration["Iyzico:Mode"] == "Production")
+            {
+                var order = await _orders.GetUserOrderAsync(
+                    userId, orderNumber, cancellationToken);
+
+                if (order is null)
+                    return NotFound();
+
+                var legalGuard = HttpContext.RequestServices
+                    .GetRequiredService<
+                        REAL_ESTATE_CLEAN.Infrastructure.Legal.LegalCheckoutGuard>();
+
+                if (!await legalGuard.VerifyAsync(
+                        userId,
+                        order.Id,
+                        cancellationToken))
+                    return Conflict();
+            }
+
             var paymentPageUrl = await checkout.StartAsync(
                 userId,
                 orderNumber,

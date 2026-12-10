@@ -150,10 +150,36 @@
                     <InputText class="form-control mb-2"
                                @bind-Value="billing.ZipCode" />
 
+                    @foreach (var document in checkoutDocuments)
+                    {
+                        <div class="border rounded p-3 mb-3">
+                            <h4>@(document.Type switch
+                            {
+                                "Terms" => "Kullanım Koşulları",
+                                "DistanceSales" => "Mesafeli Satış Sözleşmesi",
+                                "PreInformation" => "Ön Bilgilendirme Formu",
+                                _ => document.Type
+                            })</h4>
+
+                            <div style="white-space:pre-wrap;max-height:300px;overflow:auto">
+                                @document.Content
+                            </div>
+
+                            <label class="mt-3">
+                                <InputCheckbox @bind-Value="document.Accepted"
+                                               disabled="@busy" />
+                                Okudum ve onaylıyorum.
+                            </label>
+                        </div>
+                    }
+
                     <button type="submit"
                             class="btn btn-primary"
                             disabled="@busy">
-                        Ödemeye Devam Et
+                        @(RequiresLegalAcceptance &&
+                            legalOrderNumber is null
+                            ? "Sözleşmeleri Görüntüle"
+                            : "Ödemeye Devam Et")
                     </button>
 
                     <button type="button"
@@ -179,11 +205,29 @@
 
 @code {
 
+    private string? legalOrderNumber;
+    private List<CheckoutDocument> checkoutDocuments = new();
+
+    private sealed class CheckoutDocument
+    {
+        public string Type { get; set; } = "";
+        public string Version { get; set; } = "";
+        public string Content { get; set; } = "";
+        public string Hash { get; set; } = "";
+        public bool Accepted { get; set; }
+    }
+
+    private bool RequiresLegalAcceptance =>
+        Configuration.GetValue<bool>("Legal:RequireCheckoutAcceptance") ||
+        Configuration["Iyzico:Mode"] == "Production";
+
     private SubscriptionPlan? selectedPlan;
     private PaymentBillingDetails billing = new();
 
     private void CancelCheckout()
     {
+        legalOrderNumber = null;
+        checkoutDocuments.Clear();
         selectedPlan = null;
         billing = new();
         message = "";
@@ -267,26 +311,97 @@
                 new AuthenticationHeaderValue(
                     "Bearer", CurrentUser.AccessToken);
 
-            using var orderResponse = await client.PostAsJsonAsync(
-                "api/payment-orders/subscription",
-                new { planCode = selectedPlan.Code });
+            string? orderNumber = legalOrderNumber;
 
-            if (!orderResponse.IsSuccessStatusCode)
+            if (orderNumber is null)
             {
-                message = "Ödeme siparişi oluşturulamadı.";
-                return;
+                using var orderResponse =
+                    await client.PostAsJsonAsync(
+                        "api/payment-orders/subscription",
+                        new { planCode = selectedPlan.Code });
+
+                if (!orderResponse.IsSuccessStatusCode)
+                {
+                    message = "Ödeme siparişi oluşturulamadı.";
+                    return;
+                }
+
+                var order = await orderResponse.Content
+                    .ReadFromJsonAsync<JsonElement>();
+
+                orderNumber = order
+                    .GetProperty("orderNumber").GetString();
+
+                if (string.IsNullOrWhiteSpace(orderNumber))
+                {
+                    message = "Geçersiz ödeme siparişi.";
+                    return;
+                }
+
+                if (RequiresLegalAcceptance)
+                {
+                    using var response = await client.GetAsync(
+                        $"api/payment-orders/{Uri.EscapeDataString(orderNumber)}/legal-documents");
+
+                    if (!response.IsSuccessStatusCode)
+                    {
+                        message = "Sözleşmeler şu anda kullanılamıyor.";
+                        return;
+                    }
+
+                    var documents = await response.Content
+                        .ReadFromJsonAsync<List<CheckoutDocument>>();
+
+                    if (documents is null ||
+                        documents.Count != 3 ||
+                        !documents.Select(x => x.Type)
+                            .ToHashSet().SetEquals(new[]
+                            {
+                                "Terms",
+                                "DistanceSales",
+                                "PreInformation"
+                            }))
+                    {
+                        message = "Zorunlu sözleşmeler eksik.";
+                        return;
+                    }
+
+                    checkoutDocuments = documents;
+
+                    foreach (var document in checkoutDocuments)
+                        document.Accepted = false;
+
+                    legalOrderNumber = orderNumber;
+                    message = "Lütfen sözleşmeleri okuyup onaylayın.";
+                    return;
+                }
             }
 
-            var order = await orderResponse.Content
-                .ReadFromJsonAsync<JsonElement>();
-
-            var orderNumber = order
-                .GetProperty("orderNumber").GetString();
-
-            if (string.IsNullOrWhiteSpace(orderNumber))
+            if (RequiresLegalAcceptance)
             {
-                message = "Geçersiz ödeme siparişi.";
-                return;
+                if (checkoutDocuments.Count != 3 ||
+                    checkoutDocuments.Any(x => !x.Accepted))
+                {
+                    message = "Tüm sözleşmeleri onaylamanız gerekiyor.";
+                    return;
+                }
+
+                using var response =
+                    await client.PostAsJsonAsync(
+                        $"api/payment-orders/{Uri.EscapeDataString(orderNumber)}/legal-acceptance",
+                        checkoutDocuments.Select(document => new
+                        {
+                            documentType = document.Type,
+                            version = document.Version,
+                            hash = document.Hash,
+                            accepted = document.Accepted
+                        }).ToArray());
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    message = "Sozlesme onaylari kaydedilemedi.";
+                    return;
+                }
             }
 
             billing.IdentityNumber =
@@ -378,6 +493,9 @@
             billing = new();
             selectedPlan = null;
 
+            legalOrderNumber = null;
+            checkoutDocuments.Clear();
+
             Nav.NavigateTo(uri.AbsoluteUri, forceLoad: true);
         }
         catch (Exception)
@@ -461,6 +579,17 @@
                     return;
                 }
 
+                if (!HostEnvironment.IsDevelopment() ||
+                    !Configuration.GetValue<bool>("Iyzico:Enabled"))
+                {
+                    selectedPlan = null;
+                    billing = new();
+                    message = "Ucretli abonelik satisi henuz aktif degildir.";
+                    return;
+                }
+
+                legalOrderNumber = null;
+                checkoutDocuments.Clear();
                 selectedPlan = plan;
                 billing = new();
                 message = "";

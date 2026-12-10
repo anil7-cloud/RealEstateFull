@@ -87,6 +87,33 @@ public sealed class IyzicoCheckoutStartService
         if (!ownsOrder)
             throw new UnauthorizedAccessException();
 
+        var configuration = scope.ServiceProvider
+            .GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>();
+
+        if (Microsoft.Extensions.Configuration.ConfigurationBinder
+                .GetValue<bool>(
+                    configuration, "Legal:RequireCheckoutAcceptance") ||
+            configuration["Iyzico:Mode"] == "Production" ||
+            options.BaseUrl == "https://api.iyzipay.com")
+        {
+            var legalOrder = await db.PaymentOrders
+                .AsNoTracking()
+                .SingleOrDefaultAsync(
+                    x => x.UserId == userId &&
+                         x.OrderNumber == orderNumber,
+                    cancellationToken);
+
+            var legalGuard = scope.ServiceProvider
+                .GetRequiredService<
+                    REAL_ESTATE_CLEAN.Infrastructure.Legal.LegalCheckoutGuard>();
+
+            if (legalOrder is null ||
+                !await legalGuard.VerifyAsync(
+                    userId, legalOrder.Id, cancellationToken))
+                throw new InvalidOperationException(
+                    "Required legal acceptance is missing.");
+        }
+
         // Validate buyer profile before reserving a checkout.
         if (string.IsNullOrWhiteSpace(user.FirstName) ||
             string.IsNullOrWhiteSpace(user.LastName) ||

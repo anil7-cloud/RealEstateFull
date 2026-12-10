@@ -428,9 +428,49 @@ public class AppDbContext : DbContext
 
     public DbSet<PropertyCustomerMatchHistory> PropertyCustomerMatchHistories => Set<PropertyCustomerMatchHistory>();
 
+    public DbSet<LegalAcceptance> LegalAcceptances
+        => Set<LegalAcceptance>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+
+        modelBuilder.Entity<LegalAcceptance>()
+            .HasIndex(x => new
+            {
+                x.PaymentOrderId,
+                x.DocumentType
+            })
+            .IsUnique();
+
+        modelBuilder.Entity<PaymentOrder>()
+            .HasAlternateKey(x => new
+            {
+                x.Id,
+                x.UserId
+            });
+
+        modelBuilder.Entity<LegalAcceptance>()
+            .HasOne<PaymentOrder>()
+            .WithMany()
+            .HasForeignKey(x => new
+            {
+                x.PaymentOrderId,
+                x.UserId
+            })
+            .HasPrincipalKey(x => new
+            {
+                x.Id,
+                x.UserId
+            })
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<LegalAcceptance>()
+            .HasOne<AppUser>()
+            .WithMany()
+            .HasForeignKey(x => x.UserId)
+            .OnDelete(DeleteBehavior.Restrict);
+
 
         modelBuilder.Entity<PaymentCheckoutSession>()
             .HasIndex(x => x.UserId,

@@ -1,4 +1,5 @@
 @page "/contact"
+@inject REAL_ESTATE_CLEAN.Infrastructure.Legal.LegalReadinessService LegalService
 
 <PageTitle>İletişim | Estarelq</PageTitle>
 
@@ -8,6 +9,19 @@
             <h1>İletişim</h1>
             <hr />
             <p>Resmi işletme ve destek iletişim bilgileri hizmete açılış öncesinde yayımlanacaktır.</p>
+            @if (LegalService.IsReady())
+            {
+                var business = LegalService.GetBusiness();
+
+                <div class="mb-4">
+                    <h3>@business.BrandName</h3>
+                    <p><strong>Unvan:</strong> @business.LegalName</p>
+                    <p><strong>Adres:</strong> @business.Address</p>
+                    <p><strong>E-posta:</strong> @business.Email</p>
+                    <p><strong>Telefon:</strong> @business.Phone</p>
+                </div>
+            }
+
             <div class="alert alert-info">
                 Bu sayfa hazırlık aşamasındadır.
                 Ücretli abonelik satışı henüz aktif değildir.
