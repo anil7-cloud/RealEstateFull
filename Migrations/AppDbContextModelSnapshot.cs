@@ -1161,6 +1161,9 @@ namespace REAL_ESTATE_CLEAN.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("EmailVerifiedAtUtc")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("FirstName")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -1179,6 +1182,9 @@ namespace REAL_ESTATE_CLEAN.Migrations
 
                     b.Property<string>("Role")
                         .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("VerifiedEmail")
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
@@ -8160,6 +8166,11 @@ namespace REAL_ESTATE_CLEAN.Migrations
                     b.Property<DateTime?>("LastVerifiedAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("PaymentEnvironment")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
                     b.Property<long>("PaymentOrderId")
                         .HasColumnType("INTEGER");
 
@@ -8209,6 +8220,13 @@ namespace REAL_ESTATE_CLEAN.Migrations
                     b.Property<long>("AmountMinor")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("ContractRecipientEmail")
+                        .HasMaxLength(254)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ContractRecipientVerifiedAtUtc")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT");
 
@@ -8234,6 +8252,11 @@ namespace REAL_ESTATE_CLEAN.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<DateTime?>("PaidAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PaymentEnvironment")
+                        .IsRequired()
+                        .HasMaxLength(16)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("PlanCode")

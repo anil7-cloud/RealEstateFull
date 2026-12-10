@@ -18,6 +18,11 @@ public sealed class PaymentCheckoutSession
 
     public int UserId { get; set; }
 
+    [MaxLength(16)]
+    public string PaymentEnvironment { get; set; } = "Unknown";
+
+
+
     [MaxLength(32)]
     public string Provider { get; set; } = "Iyzico";
 

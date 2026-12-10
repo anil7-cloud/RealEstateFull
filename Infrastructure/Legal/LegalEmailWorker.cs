@@ -73,50 +73,7 @@ public sealed class LegalEmailWorker : BackgroundService
 
         var now = DateTime.UtcNow;
 
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT OR IGNORE INTO LegalEmailDeliveries
-            (
-                PaymentOrderId,
-                Status,
-                Attempts,
-                CreatedAtUtc,
-                NextAttemptAtUtc
-            )
-            SELECT
-                p.Id,
-                'Pending',
-                0,
-                {now},
-                {now}
-            FROM PaymentOrders p
-            WHERE p.Status = 'Fulfilled'
-                AND p.Provider = 'Iyzico'
-                AND p.SubscriptionId IS NOT NULL
-                AND p.PaidAt IS NOT NULL
-                AND p.FulfilledAt IS NOT NULL
-                AND p.ProviderTransactionId IS NOT NULL
-                AND NOT EXISTS
-                (
-                    SELECT 1
-                    FROM LegalEmailDeliveries e
-                    WHERE e.PaymentOrderId = p.Id
-                )
-                AND
-                (
-                    SELECT COUNT(*)
-                    FROM LegalAcceptances a
-                    WHERE a.PaymentOrderId = p.Id
-                        AND a.UserId = p.UserId
-                        AND a.DocumentType IN
-                        (
-                            'Terms',
-                            'DistanceSales',
-                            'PreInformation'
-                        )
-                ) = 3
-            ORDER BY p.Id
-            LIMIT 50
-            """, ct);
+        // Only explicitly authorized delivery records may be processed.
 
         await db.LegalEmailDeliveries
             .Where(x =>

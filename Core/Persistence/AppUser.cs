@@ -10,6 +10,12 @@ public class AppUser
 
     public string Email { get; set; } = string.Empty;
 
+    public string? VerifiedEmail { get; set; }
+
+    public DateTime? EmailVerifiedAtUtc { get; set; }
+
+
+
     public string PhoneNumber { get; set; } = string.Empty;
 
     public string PasswordHash { get; set; } = string.Empty;

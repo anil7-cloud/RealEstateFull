@@ -95,11 +95,31 @@ public sealed class PaymentOrderService
         var amountMinor = checked(
             (long)(plan.MonthlyPrice * 100m));
 
+        var recipientUser = await _db.Users
+            .AsNoTracking()
+            .SingleAsync(x => x.Id == userId, cancellationToken);
+
+        var recipientVerified =
+            recipientUser.EmailVerifiedAtUtc.HasValue &&
+            recipientUser.EmailVerifiedAtUtc.Value <= now &&
+            !string.IsNullOrWhiteSpace(recipientUser.VerifiedEmail) &&
+            recipientUser.Email == recipientUser.VerifiedEmail &&
+            recipientUser.Email.Length <= 254 &&
+            !recipientUser.Email.Any(char.IsControl) &&
+            System.Net.Mail.MailAddress.TryCreate(
+                recipientUser.Email, out var recipientAddress) &&
+            recipientAddress.Address == recipientUser.Email;
+
         var order = new PaymentOrder
         {
             OrderNumber = Guid.NewGuid().ToString("N"),
             UserId = userId,
             OrderType = "Subscription",
+            PaymentEnvironment = "Unknown",
+            ContractRecipientEmail = recipientVerified
+                ? recipientUser.VerifiedEmail : null,
+            ContractRecipientVerifiedAtUtc = recipientVerified
+                ? recipientUser.EmailVerifiedAtUtc : null,
             PlanCode = plan.Code,
             AmountMinor = amountMinor,
             Currency = "TRY",

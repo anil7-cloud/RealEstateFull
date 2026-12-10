@@ -16,6 +16,16 @@ public sealed class PaymentOrder
 
     public int UserId { get; set; }
 
+    [MaxLength(16)]
+    public string PaymentEnvironment { get; set; } = "Unknown";
+
+    [MaxLength(254)]
+    public string? ContractRecipientEmail { get; set; }
+
+    public DateTime? ContractRecipientVerifiedAtUtc { get; set; }
+
+
+
     [MaxLength(32)]
     public string OrderType { get; set; } = "Subscription";
 
