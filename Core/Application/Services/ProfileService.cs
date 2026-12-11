@@ -53,6 +53,15 @@ public class ProfileService
 
         user.FirstName = firstName;
         user.LastName = lastName;
+        if (!string.Equals(
+            user.Email, email, StringComparison.Ordinal))
+        {
+            user.VerifiedEmail = null;
+            user.EmailVerifiedAtUtc = null;
+            user.EmailVerificationTokenHash = null;
+            user.EmailVerificationExpiresAtUtc = null;
+        }
+
         user.Email = email;
         user.PhoneNumber = phoneNumber;
 

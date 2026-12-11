@@ -31,7 +31,7 @@ public class AuthService
         string email,
         string password)
     {
-        Console.WriteLine($"REGISTER CALLED: {email}");
+        
 
         email = email.Trim();
 

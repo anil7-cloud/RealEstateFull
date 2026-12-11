@@ -1161,6 +1161,15 @@ namespace REAL_ESTATE_CLEAN.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("EmailVerificationExpiresAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("EmailVerificationRequestedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EmailVerificationTokenHash")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime?>("EmailVerifiedAtUtc")
                         .HasColumnType("TEXT");
 

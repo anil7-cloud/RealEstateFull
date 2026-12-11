@@ -14,6 +14,13 @@ public class AppUser
 
     public DateTime? EmailVerifiedAtUtc { get; set; }
 
+    public string? EmailVerificationTokenHash { get; set; }
+
+    public DateTime? EmailVerificationExpiresAtUtc { get; set; }
+
+    public DateTime? EmailVerificationRequestedAtUtc { get; set; }
+
+
 
 
     public string PhoneNumber { get; set; } = string.Empty;
