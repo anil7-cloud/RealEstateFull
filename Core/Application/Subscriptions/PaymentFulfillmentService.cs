@@ -266,6 +266,58 @@ public sealed class PaymentFulfillmentService
                 session.LastVerifiedAt = verification.VerifiedAtUtc ?? now;
             }
 
+            if (order.PaymentEnvironment == "Production" &&
+                order.Provider == "Iyzico" &&
+                order.PaidAt.HasValue &&
+                order.ContractRecipientVerifiedAtUtc.HasValue &&
+                order.ContractRecipientVerifiedAtUtc.Value <= order.CreatedAt &&
+                !string.IsNullOrWhiteSpace(order.ContractRecipientEmail))
+            {
+                var completedSession = _db.ChangeTracker
+                    .Entries<PaymentCheckoutSession>()
+                    .Any(x =>
+                        x.Entity.PaymentOrderId == order.Id &&
+                        x.Entity.UserId == order.UserId &&
+                        x.Entity.PaymentEnvironment == "Production" &&
+                        x.Entity.Status == PaymentCheckoutStates.Completed);
+
+                var documents = await _db.LegalAcceptances
+                    .AsNoTracking()
+                    .Where(x =>
+                        x.PaymentOrderId == order.Id &&
+                        x.UserId == order.UserId)
+                    .ToListAsync(cancellationToken);
+
+                var required = new[]
+                {
+                    "Terms",
+                    "DistanceSales",
+                    "PreInformation"
+                };
+
+                if (completedSession &&
+                    documents.Count == 3 &&
+                    required.All(type =>
+                        documents.Count(x => x.DocumentType == type) == 1) &&
+                    documents.All(x =>
+                        x.AcceptedAtUtc >= order.CreatedAt &&
+                        x.AcceptedAtUtc <= order.PaidAt.Value) &&
+                    !await _db.LegalEmailDeliveries.AnyAsync(
+                        x => x.PaymentOrderId == order.Id,
+                        cancellationToken))
+                {
+                    _db.LegalEmailDeliveries.Add(
+                        new LegalEmailDelivery
+                        {
+                            PaymentOrderId = order.Id,
+                            Status = "Pending",
+                            Attempts = 0,
+                            CreatedAtUtc = now,
+                            NextAttemptAtUtc = now
+                        });
+                }
+            }
+
             await _db.SaveChangesAsync(cancellationToken);
 
             await transaction.CommitAsync(cancellationToken);
