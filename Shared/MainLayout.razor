@@ -37,6 +37,8 @@
 
     @if (CurrentUser.IsAuthenticated)
     {
+        <a href="/email-verification">E-posta Doğrulama</a>
+        <a href="/my-contracts">Sözleşmelerim</a>
         <span class="user-info">
             👤 @CurrentUser.Email
         </span>
