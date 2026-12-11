@@ -51,22 +51,25 @@ public class ProfileService
         if (emailExists)
             return false;
 
-        user.FirstName = firstName;
-        user.LastName = lastName;
-        if (!string.Equals(
-            user.Email, email, StringComparison.Ordinal))
-        {
-            user.VerifiedEmail = null;
-            user.EmailVerifiedAtUtc = null;
-            user.EmailVerificationTokenHash = null;
-            user.EmailVerificationExpiresAtUtc = null;
-        }
+        var updated = await _context.Users
+            .Where(x => x.Id == userId &&
+                        x.Email == user.Email)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(x => x.FirstName, firstName)
+                .SetProperty(x => x.LastName, lastName)
+                .SetProperty(x => x.PhoneNumber, phoneNumber)
+                .SetProperty(x => x.VerifiedEmail,
+                    x => x.Email == email ? x.VerifiedEmail : null)
+                .SetProperty(x => x.EmailVerifiedAtUtc,
+                    x => x.Email == email ? x.EmailVerifiedAtUtc : null)
+                .SetProperty(x => x.EmailVerificationTokenHash,
+                    x => x.Email == email ? x.EmailVerificationTokenHash : null)
+                .SetProperty(x => x.EmailVerificationExpiresAtUtc,
+                    x => x.Email == email ? x.EmailVerificationExpiresAtUtc : null)
+                .SetProperty(x => x.Email, email));
 
-        user.Email = email;
-        user.PhoneNumber = phoneNumber;
+        _context.Entry(user).State = EntityState.Detached;
 
-        await _context.SaveChangesAsync();
-
-        return true;
+        return updated == 1;
     }
 }
