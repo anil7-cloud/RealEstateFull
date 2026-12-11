@@ -22,11 +22,16 @@ public sealed class LegalEmailService
         _configuration = configuration;
     }
 
-    public async Task<bool> SendAsync(
+    internal async Task<bool> SendAsync(
         long orderId,
+        string leaseToken,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+
+        if (string.IsNullOrWhiteSpace(leaseToken) ||
+            !Guid.TryParseExact(leaseToken, "N", out _))
+            return false;
 
         var options = _configuration
             .GetSection("LegalEmail")
@@ -64,7 +69,7 @@ public sealed class LegalEmailService
             .AnyAsync(x =>
                 x.PaymentOrderId == orderId &&
                 x.Status == "Sending" &&
-                x.LeaseToken != null &&
+                x.LeaseToken == leaseToken &&
                 x.LeaseUntilUtc > DateTime.UtcNow,
                 cancellationToken);
 
@@ -151,6 +156,19 @@ public sealed class LegalEmailService
                     options.Username,
                     options.Password)
             };
+
+            var stillAuthorized = await _db.LegalEmailDeliveries
+                .AsNoTracking()
+                .AnyAsync(x =>
+                    x.PaymentOrderId == orderId &&
+                    x.Status == "Sending" &&
+                    x.LeaseToken == leaseToken &&
+                    x.LeaseUntilUtc >
+                        DateTime.UtcNow.AddSeconds(30),
+                    timeout.Token);
+
+            if (!stillAuthorized)
+                return false;
 
             await smtp.SendMailAsync(message, timeout.Token);
 

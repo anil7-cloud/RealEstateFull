@@ -111,6 +111,7 @@ public sealed class LegalEmailWorker : BackgroundService
             var claimed = await db.LegalEmailDeliveries
                 .Where(x =>
                     x.PaymentOrderId == item.PaymentOrderId &&
+                    x.Attempts == item.Attempts &&
                     x.Attempts < 5 &&
                     (
                         (x.Status == "Pending" &&
@@ -133,7 +134,7 @@ public sealed class LegalEmailWorker : BackgroundService
             try
             {
                 sent = await sender.SendAsync(
-                    item.PaymentOrderId, ct);
+                    item.PaymentOrderId, lease, ct);
             }
             catch (OperationCanceledException)
                 when (ct.IsCancellationRequested)
