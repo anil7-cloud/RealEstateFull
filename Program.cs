@@ -617,6 +617,12 @@ builder.Services.AddScoped<
 
 
 
+builder.Services.AddScoped<
+    REAL_ESTATE_CLEAN.Infrastructure.Auth.EmailVerificationService>();
+
+builder.Services.AddScoped<
+    REAL_ESTATE_CLEAN.Infrastructure.Auth.VerificationEmailSender>();
+
 var app = builder.Build();
 
 app.UseMiddleware<
@@ -864,6 +870,7 @@ app.MapControllers()
             "MediaSessionController",
             "PaymentOrdersController",
             "LegalDocumentsController",
+        "EmailVerificationController",
             "PropertyController",
             "PropertyMediaController",
             "PropertyMediaUploadController",

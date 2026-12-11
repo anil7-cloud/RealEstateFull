@@ -1,0 +1,220 @@
+@page "/email-verification"
+@using System.Net.Http.Headers
+@using System.Net.Http.Json
+@using REAL_ESTATE_CLEAN.Infrastructure.Auth
+@inject CurrentUserService CurrentUser
+@inject IConfiguration Configuration
+
+<h3>E-posta Doğrulama</h3>
+
+@if (!CurrentUser.IsAuthenticated)
+{
+    <p>Önce hesabınıza giriş yapınız.</p>
+}
+else
+{
+    <div class="card p-4">
+        <button class="btn btn-secondary mb-3"
+                disabled="@busy"
+                @onclick="LoadAsync">
+            Doğrulama Durumunu Göster
+        </button>
+
+        @if (loaded)
+        {
+            <p>E-posta: @email</p>
+
+            @if (verified)
+            {
+                <p class="text-success">
+                    E-posta adresiniz doğrulandı.
+                </p>
+            }
+            else
+            {
+                @if (sendingAvailable)
+                {
+                    <button class="btn btn-primary mb-3"
+                            disabled="@busy"
+                            @onclick="RequestAsync">
+                        Doğrulama Kodu Gönder
+                    </button>
+                }
+                else
+                {
+                    <p>E-posta gönderimi henüz aktif değil.</p>
+                }
+
+                <input class="form-control mb-3"
+                       maxlength="64"
+                       autocomplete="one-time-code"
+                       placeholder="Doğrulama kodunuz"
+                       @bind="token" />
+
+                <button class="btn btn-success"
+                        disabled="@busy"
+                        @onclick="ConfirmAsync">
+                    E-postamı Doğrula
+                </button>
+            }
+        }
+
+        <p role="status">@message</p>
+    </div>
+}
+
+@code {
+    private bool busy;
+    private bool loaded;
+    private bool verified;
+    private bool sendingAvailable;
+    private string email = "";
+    private string token = "";
+    private string message = "";
+
+    private sealed record VerificationStatus(
+        string Email,
+        bool Verified,
+        bool SendingAvailable);
+
+    private HttpClient CreateClient()
+    {
+        if (!CurrentUser.IsAuthenticated ||
+            string.IsNullOrWhiteSpace(CurrentUser.AccessToken))
+            throw new UnauthorizedAccessException();
+
+        var baseUrl =
+            Configuration["Payments:ApiBaseUrl"] ??
+            "https://realestatefull.onrender.com/";
+
+        if (baseUrl != "https://realestatefull.onrender.com/")
+            throw new InvalidOperationException();
+
+        var client = new HttpClient(new HttpClientHandler
+        {
+            AllowAutoRedirect = false
+        });
+
+        client.BaseAddress = new Uri(baseUrl);
+        client.Timeout = TimeSpan.FromSeconds(45);
+
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue(
+                "Bearer", CurrentUser.AccessToken);
+
+        return client;
+    }
+
+    private async Task LoadAsync()
+    {
+        busy = true;
+        loaded = false;
+        email = "";
+        token = "";
+        message = "";
+
+        try
+        {
+            using var client = CreateClient();
+
+            using var response = await client.GetAsync(
+                "api/email-verification/status");
+
+            if (!response.IsSuccessStatusCode)
+            {
+                message = "Doğrulama durumu alınamadı.";
+                return;
+            }
+
+            var result = await response.Content
+                .ReadFromJsonAsync<VerificationStatus>();
+
+            if (result is null)
+                return;
+
+            email = result.Email;
+            verified = result.Verified;
+            sendingAvailable = result.SendingAvailable;
+            loaded = true;
+        }
+        catch
+        {
+            message = "Bağlantı kurulamadı.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task RequestAsync()
+    {
+        busy = true;
+        token = "";
+
+        try
+        {
+            using var client = CreateClient();
+
+            using var response = await client.PostAsync(
+                "api/email-verification/request", null);
+
+            message = response.IsSuccessStatusCode
+                ? "Doğrulama kodunuz gönderildi."
+                : "Kod gönderilemedi. Daha sonra tekrar deneyiniz.";
+        }
+        catch
+        {
+            message = "Bağlantı kurulamadı.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task ConfirmAsync()
+    {
+        var code = token.Trim();
+
+        if (code.Length != 64 ||
+            !code.All(Uri.IsHexDigit))
+        {
+            message = "Geçerli doğrulama kodunu giriniz.";
+            return;
+        }
+
+        busy = true;
+
+        try
+        {
+            using var client = CreateClient();
+
+            using var response = await client.PostAsJsonAsync(
+                "api/email-verification/confirm",
+                new { Token = code });
+
+            if (response.IsSuccessStatusCode)
+            {
+                token = "";
+                await LoadAsync();
+
+                message = verified
+                    ? "E-posta adresiniz doğrulandı."
+                    : "Durumu yeniden kontrol ediniz.";
+            }
+            else
+            {
+                message = "Kod geçersiz veya süresi dolmuş.";
+            }
+        }
+        catch
+        {
+            message = "Bağlantı kurulamadı.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}
