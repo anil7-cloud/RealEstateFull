@@ -29,6 +29,7 @@ public sealed class VerificationEmailSender
         CancellationToken ct = default)
     {
         if (!IsReady ||
+            string.IsNullOrWhiteSpace(token) ||
             token.Length != 64 ||
             !token.All(Uri.IsHexDigit) ||
             !MailAddress.TryCreate(email, out var recipient) ||

@@ -73,6 +73,10 @@ public sealed class PaymentFulfillmentService
                 order.AmountMinor <= 0)
                 return false;
 
+            if (verification.Provider == "Iyzico" &&
+                order.PaymentEnvironment != "Sandbox")
+                return false;
+
             var now = DateTime.UtcNow;
 
             if (verification.VerifiedAtUtc.HasValue)
@@ -195,6 +199,8 @@ public sealed class PaymentFulfillmentService
                         cancellationToken);
 
                 if (session is null ||
+                    session.PaymentEnvironment !=
+                        order.PaymentEnvironment ||
                     string.IsNullOrWhiteSpace(session.Token) ||
                     (session.Status != PaymentCheckoutStates.Ready &&
                      session.Status != PaymentCheckoutStates.ReviewRequired) ||

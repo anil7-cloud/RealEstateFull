@@ -16,5 +16,11 @@ public sealed class LegalEmailOptions
         Port == 587 &&
         !string.IsNullOrWhiteSpace(Username) &&
         !string.IsNullOrWhiteSpace(Password) &&
-        !string.IsNullOrWhiteSpace(FromAddress);
+        !string.IsNullOrWhiteSpace(FromAddress) &&
+        System.Net.Mail.MailAddress.TryCreate(
+            FromAddress, out var sender) &&
+        sender.Address == FromAddress &&
+        !FromName.Any(char.IsControl) &&
+        !Host.Any(char.IsWhiteSpace) &&
+        !Host.Any(char.IsControl);
 }
