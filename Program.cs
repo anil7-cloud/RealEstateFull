@@ -614,6 +614,9 @@ builder.Services.AddSingleton<
 builder.Services.AddScoped<
     REAL_ESTATE_CLEAN.Infrastructure.Legal.LegalEmailService>();
 
+builder.Services.AddHostedService<REAL_ESTATE_CLEAN.Infrastructure.Legal.LegalEmailWorker>();
+
+
 
 
 
