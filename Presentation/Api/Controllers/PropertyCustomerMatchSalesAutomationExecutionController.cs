@@ -192,8 +192,7 @@ namespace REAL_ESTATE_CLEAN.Presentation.Api.Controllers
         }
 
         [HttpPost("{executionId:guid}/complete")]
-        public async Task<
-            ActionResult<PropertyMatchSalesAutomationExecutionDto>>
+        public ActionResult<PropertyMatchSalesAutomationExecutionDto>
             Complete(
                 Guid executionId,
                 [FromBody] CompleteExecutionRequest? request)
@@ -207,8 +206,7 @@ namespace REAL_ESTATE_CLEAN.Presentation.Api.Controllers
         }
 
         [HttpPost("{executionId:guid}/fail")]
-        public async Task<
-            ActionResult<PropertyMatchSalesAutomationExecutionDto>>
+        public ActionResult<PropertyMatchSalesAutomationExecutionDto>
             Fail(
                 Guid executionId,
                 [FromBody] FailExecutionRequest? request)
