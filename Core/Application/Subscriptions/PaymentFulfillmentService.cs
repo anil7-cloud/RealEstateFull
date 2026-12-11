@@ -239,6 +239,7 @@ public sealed class PaymentFulfillmentService
                     var transitioned = await _db
                         .Set<PaymentCheckoutSession>()
                         .Where(x =>
+                            x.PaymentEnvironment == order.PaymentEnvironment &&
                             x.Id == session.Id &&
                             x.PaymentOrderId == order.Id &&
                             x.UserId == order.UserId &&
