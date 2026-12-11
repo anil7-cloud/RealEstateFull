@@ -172,7 +172,11 @@ public sealed class IyzicoPaymentVerifier : IPaymentVerifier
                 DateTime.UtcNow))
             return null;
 
-        if ((_configuration["Iyzico:Mode"] ?? "Sandbox") != "Sandbox")
+        if (!_configuration.GetValue<bool>("Iyzico:Enabled") ||
+            (_configuration["Iyzico:Mode"] ?? "Sandbox") != "Sandbox" ||
+            _configuration["Iyzico:BaseUrl"] !=
+                "https://sandbox-api.iyzipay.com" ||
+            _configuration["Iyzico:SecretKey"] != secretKey)
             return null;
 
         cancellationToken.ThrowIfCancellationRequested();
