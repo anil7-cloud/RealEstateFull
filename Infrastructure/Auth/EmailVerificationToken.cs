@@ -14,15 +14,17 @@ public static class EmailVerificationToken
             RandomNumberGenerator.GetBytes(32));
     }
 
-    public static string Hash(string token)
+    public static string Hash(string token, int userId, string email)
     {
         return Convert.ToHexString(
             SHA256.HashData(
-                Encoding.UTF8.GetBytes(token)));
+                Encoding.UTF8.GetBytes($"{userId}:{token}:{email}")));
     }
 
     public static bool Verify(
         string? token,
+        int userId,
+        string email,
         string? expectedHash,
         DateTime? expiresAtUtc,
         DateTime nowUtc)
@@ -38,7 +40,7 @@ public static class EmailVerificationToken
             return false;
 
         return CryptographicOperations.FixedTimeEquals(
-            Convert.FromHexString(Hash(token)),
+            Convert.FromHexString(Hash(token, userId, email)),
             Convert.FromHexString(expectedHash));
     }
 }

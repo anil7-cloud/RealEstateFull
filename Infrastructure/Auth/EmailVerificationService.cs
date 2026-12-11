@@ -40,7 +40,7 @@ public sealed class EmailVerificationService
             return null;
 
         var token = EmailVerificationToken.Create();
-        var hash = EmailVerificationToken.Hash(token);
+        var hash = EmailVerificationToken.Hash(token, userId, user.Email);
         var expires = now.Add(EmailVerificationToken.Lifetime);
 
         var updated = await _db.Users
@@ -77,6 +77,8 @@ public sealed class EmailVerificationService
         if (user is null ||
             !EmailVerificationToken.Verify(
                 token,
+                userId,
+                user.Email,
                 user.EmailVerificationTokenHash,
                 user.EmailVerificationExpiresAtUtc,
                 DateTime.UtcNow))
