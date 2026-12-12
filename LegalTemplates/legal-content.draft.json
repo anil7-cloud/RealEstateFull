@@ -1,0 +1,39 @@
+{
+  "LegalContent": {
+    "Terms": {
+      "Version": "draft-1",
+      "Content": "ESTARELQ KULLANIM KOŞULLARI\n\n1. Estarelq, gayrimenkul ilanları ve müşteri yönetimi için dijital yazılım hizmeti sunar.\n2. Kullanıcılar hesap güvenliğinden ve sisteme girdikleri bilgilerin doğruluğundan sorumludur.\n3. Hukuka aykırı içerik, yetkisiz veri kullanımı ve diğer kullanıcıların haklarını ihlal eden işlemler yasaktır.\n4. Abonelik kapsamı, süresi ve bedeli satın alma öncesinde kullanıcıya bildirilir.\n5. Kullanıcıların kanundan doğan hakları saklıdır.\n6. Hizmet sağlayıcının ticari bilgileri işletme kurulduktan sonra eklenecektir.\n",
+      "ApprovedHash": ""
+    },
+    "Privacy": {
+      "Version": "draft-1",
+      "Content": "ESTARELQ GİZLİLİK POLİTİKASI\n\n1. Hesap, iletişim, ilan, müşteri yönetimi ve işlem bilgileri hizmetin sunulması kapsamında işlenebilir.\n2. Veriler hizmet yönetimi, güvenlik ve hukuki yükümlülüklerin yerine getirilmesi amacıyla kullanılabilir.\n3. Kişisel verilere yetkisiz erişimi önlemek için uygun teknik ve idari tedbirler uygulanır.\n4. Veri saklama süreleri, hizmet sağlayıcıları ve veri aktarım koşulları nihai veri envanterine göre belirlenecektir.\n5. İlgili kişilerin kanuni başvuru hakları saklıdır.\n",
+      "ApprovedHash": ""
+    },
+    "Kvkk": {
+      "Version": "draft-1",
+      "Content": "ESTARELQ KVKK AYDINLATMA METNİ\n\nVeri sorumlusu: [TİCARİ UNVAN]\nAdres: [İŞLETME ADRESİ]\nBaşvuru kanalı: [İLETİŞİM BİLGİLERİ]\n\nKişisel veriler üyelik, hizmet sunumu, bilgi güvenliği ve hukuki yükümlülükler kapsamında işlenebilir.\n\nVeri kategorileri, toplama yöntemleri, hukuki sebepler, alıcı grupları ve yurt dışı aktarım koşulları veri işleme envanteri doğrultusunda tamamlanacaktır.\n\nİlgili kişiler 6698 sayılı Kanunun 11. maddesinde düzenlenen haklara sahiptir.\n",
+      "ApprovedHash": ""
+    },
+    "DistanceSales": {
+      "Version": "draft-1",
+      "Content": "ESTARELQ MESAFELİ SATIŞ SÖZLEŞMESİ\n\nSatıcı: [TİCARİ UNVAN]\nAdres: [İŞLETME ADRESİ]\nVergi bilgileri: [VERGİ BİLGİLERİ]\n\nSözleşmenin konusu Estarelq dijital abonelik hizmetidir.\n\nSatın alınan paket, toplam bedel, vergiler, abonelik süresi ve hizmet kapsamı siparişe özel olarak gösterilecektir.\n\nÖdeme doğrulandıktan sonra abonelik tanımlanır.\n\nCayma hakkı, fesih, iade ve uyuşmazlık hükümleri müşterinin hukuki statüsüne ve uygulanabilir mevzuata göre tamamlanacaktır.\n",
+      "ApprovedHash": ""
+    },
+    "PreInformation": {
+      "Version": "draft-1",
+      "Content": "ESTARELQ ÖN BİLGİLENDİRME FORMU\n\nHizmet sağlayıcı: [TİCARİ UNVAN]\nİletişim: [İLETİŞİM BİLGİLERİ]\n\nHizmet: Estarelq dijital abonelik paketi.\n\nPaket özellikleri, vergiler dahil toplam fiyat, ödeme yöntemi, hizmet süresi ve teslim koşulları satın alma öncesinde bildirilecektir.\n\nCayma hakkı, varsa uygulanabilir istisnalar, şikayet ve başvuru yöntemleri nihai metinde açıklanacaktır.\n",
+      "ApprovedHash": ""
+    },
+    "Refund": {
+      "Version": "draft-1",
+      "Content": "ESTARELQ İPTAL VE İADE POLİTİKASI\n\n1. İptal ve iade talepleri işletmenin belirleyeceği başvuru kanallarından alınacaktır.\n2. Talepler sözleşme hükümleri ve uygulanabilir mevzuat kapsamında değerlendirilecektir.\n3. Tüketicilerin kanuni cayma ve iade hakları saklıdır.\n4. Dijital hizmete ilişkin cayma hakkı istisnaları ancak yasal şartların sağlanması halinde uygulanabilir.\n5. İade süreleri ve başvuru prosedürü nihai belgede tamamlanacaktır.\n",
+      "ApprovedHash": ""
+    },
+    "Delivery": {
+      "Version": "draft-1",
+      "Content": "ESTARELQ DİJİTAL HİZMET TESLİMATI\n\n1. Estarelq elektronik ortamda sunulan bir yazılım hizmetidir.\n2. Fiziksel ürün gönderimi yapılmaz.\n3. Ücretli abonelik, ödemenin başarıyla doğrulanması sonrasında kullanıcı hesabına tanımlanır.\n4. Hizmet kapsamı ve erişim süresi satın alınan pakete göre belirlenir.\n5. Aktivasyon sorunlarında uygulanacak çözüm ve başvuru süreçleri nihai belgede açıklanacaktır.\n",
+      "ApprovedHash": ""
+    }
+  }
+}
