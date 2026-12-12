@@ -163,7 +163,7 @@ public sealed class LegalEmailWorker : BackgroundService
 
             DateTime? sentAt = sent ? finished : null;
 
-            await db.LegalEmailDeliveries
+            var finalized = await db.LegalEmailDeliveries
                 .Where(x =>
                     x.PaymentOrderId == item.PaymentOrderId &&
                     x.LeaseToken == lease &&
@@ -175,6 +175,13 @@ public sealed class LegalEmailWorker : BackgroundService
                     .SetProperty(x => x.LeaseToken, (string?)null)
                     .SetProperty(x => x.LeaseUntilUtc, (DateTime?)null),
                     ct);
+
+            if (finalized != 1)
+            {
+                _logger.LogWarning(
+                    "Legal email finalization conflict. OrderId: {OrderId}, SMTP accepted: {Sent}",
+                    item.PaymentOrderId, sent);
+            }
         }
     }
 }

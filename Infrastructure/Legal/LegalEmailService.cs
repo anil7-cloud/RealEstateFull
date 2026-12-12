@@ -170,6 +170,21 @@ public sealed class LegalEmailService
             if (!stillAuthorized)
                 return false;
 
+            var currentOptions = _configuration
+                .GetSection("LegalEmail")
+                .Get<LegalEmailOptions>();
+
+            if (currentOptions?.IsReady != true ||
+                !_configuration.GetValue<bool>("Iyzico:Enabled") ||
+                _configuration["Iyzico:Mode"] != "Production" ||
+                currentOptions.Host != options.Host ||
+                currentOptions.Port != options.Port ||
+                currentOptions.Username != options.Username ||
+                currentOptions.Password != options.Password ||
+                currentOptions.FromAddress != options.FromAddress ||
+                currentOptions.FromName != options.FromName)
+                return false;
+
             await smtp.SendMailAsync(message, timeout.Token);
 
             return true;
