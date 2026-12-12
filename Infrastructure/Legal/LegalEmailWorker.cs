@@ -182,6 +182,13 @@ public sealed class LegalEmailWorker : BackgroundService
                     "Legal email finalization conflict. OrderId: {OrderId}, SMTP accepted: {Sent}",
                     item.PaymentOrderId, sent);
             }
+
+            if (finalized != 1)
+            {
+                _logger.LogWarning(
+                    "Legal email finalization conflict. OrderId: {OrderId}, SMTP accepted: {Sent}",
+                    item.PaymentOrderId, sent);
+            }
         }
     }
 }
