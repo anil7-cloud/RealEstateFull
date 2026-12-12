@@ -59,6 +59,10 @@ public sealed class PaymentFulfillmentService
                 order.Currency != "TRY")
                 return false;
 
+            if (verification.Provider == "Iyzico" &&
+                order.PaymentEnvironment != "Sandbox")
+                return false;
+
             if (order.Status == "Fulfilled")
             {
                 return order.Provider == verification.Provider &&
@@ -71,10 +75,6 @@ public sealed class PaymentFulfillmentService
                 order.OrderType != "Subscription" ||
                 order.Quantity != 1 ||
                 order.AmountMinor <= 0)
-                return false;
-
-            if (verification.Provider == "Iyzico" &&
-                order.PaymentEnvironment != "Sandbox")
                 return false;
 
             var now = DateTime.UtcNow;
