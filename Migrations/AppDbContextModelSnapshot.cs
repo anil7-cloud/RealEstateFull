@@ -3853,6 +3853,9 @@ namespace REAL_ESTATE_CLEAN.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<decimal>("PaidAmount")
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("PropertyId")
                         .HasColumnType("INTEGER");
 

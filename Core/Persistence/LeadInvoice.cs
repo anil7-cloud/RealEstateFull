@@ -18,6 +18,8 @@ public class LeadInvoice
 
     public decimal TotalAmount { get; set; }
 
+    public decimal PaidAmount { get; set; }
+
     public string Currency { get; set; } = "TRY";
 
     public DateTime InvoiceDate { get; set; }
