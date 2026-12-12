@@ -51,8 +51,17 @@ public sealed class IyzicoOptionsFactory
                 "Invalid Iyzico endpoint.");
 
         if (mode == "Production")
+        {
+            var readiness =
+                new ProductionSalesReadinessService(_configuration);
+
+            if (!readiness.IsReady())
+                throw new InvalidOperationException(
+                    "Production sales requirements are incomplete.");
+
             throw new InvalidOperationException(
                 "Production payment verification is locked.");
+        }
 
         var apiKey =
             _configuration["Iyzico:ApiKey"];
