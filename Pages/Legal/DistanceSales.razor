@@ -1,4 +1,5 @@
 @page "/distance-sales"
+@inject REAL_ESTATE_CLEAN.Infrastructure.Legal.LegalDocumentCatalog Catalog
 
 <PageTitle>Mesafeli Satış Sözleşmesi | Estarelq</PageTitle>
 
@@ -7,11 +8,23 @@
         <div class="card-body p-4">
             <h1>Mesafeli Satış Sözleşmesi</h1>
             <hr />
+            @if (Catalog.GetDocument("DistanceSales") is { } document)
+            {
+                <div class="text-muted mb-3">
+                    Belge sürümü: @document.Version
+                </div>
+
+                <div style="white-space: pre-wrap; overflow-wrap: anywhere;">@document.Content</div>
+            }
+            else
+            {
             <p>Satıcı bilgileri, hizmet kapsamı, ücretler, ödeme ve sözleşme koşulları belirlenecektir.</p>
             <div class="alert alert-info">
                 Bu sayfa hazırlık aşamasındadır.
                 Ücretli abonelik satışı henüz aktif değildir.
             </div>
+            }
+
             <a href="/" class="btn btn-outline-primary">
                 Ana Sayfa
             </a>

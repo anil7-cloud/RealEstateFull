@@ -1,4 +1,5 @@
 @page "/refund"
+@inject REAL_ESTATE_CLEAN.Infrastructure.Legal.LegalDocumentCatalog Catalog
 
 <PageTitle>İptal ve İade Politikası | Estarelq</PageTitle>
 
@@ -7,11 +8,23 @@
         <div class="card-body p-4">
             <h1>İptal ve İade Politikası</h1>
             <hr />
+            @if (Catalog.GetDocument("Refund") is { } document)
+            {
+                <div class="text-muted mb-3">
+                    Belge sürümü: @document.Version
+                </div>
+
+                <div style="white-space: pre-wrap; overflow-wrap: anywhere;">@document.Content</div>
+            }
+            else
+            {
             <p>Abonelik iptali, cayma hakkı ve iade koşulları ilgili mevzuata uygun olarak belirlenecektir.</p>
             <div class="alert alert-info">
                 Bu sayfa hazırlık aşamasındadır.
                 Ücretli abonelik satışı henüz aktif değildir.
             </div>
+            }
+
             <a href="/" class="btn btn-outline-primary">
                 Ana Sayfa
             </a>
