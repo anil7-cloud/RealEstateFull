@@ -75,9 +75,11 @@ public sealed class IyzicoPaymentVerifier : IPaymentVerifier
             "https://sandbox-api.iyzipay.com")
             return null;
 
+        var apiKey = _configuration["Iyzico:ApiKey"];
         var secretKey = _configuration["Iyzico:SecretKey"];
 
-        if (string.IsNullOrWhiteSpace(secretKey))
+        if (string.IsNullOrWhiteSpace(apiKey) ||
+            string.IsNullOrWhiteSpace(secretKey))
             return null;
 
         var order = await _db.PaymentOrders
@@ -176,6 +178,7 @@ public sealed class IyzicoPaymentVerifier : IPaymentVerifier
             (_configuration["Iyzico:Mode"] ?? "Sandbox") != "Sandbox" ||
             _configuration["Iyzico:BaseUrl"] !=
                 "https://sandbox-api.iyzipay.com" ||
+            _configuration["Iyzico:ApiKey"] != apiKey ||
             _configuration["Iyzico:SecretKey"] != secretKey)
             return null;
 
