@@ -7,13 +7,16 @@ public sealed class PaymentFulfillmentService
 {
     private readonly AppDbContext _db;
     private readonly IPaymentVerifier _verifier;
+    private readonly Microsoft.Extensions.Hosting.IHostEnvironment _environment;
 
     public PaymentFulfillmentService(
         AppDbContext db,
-        IPaymentVerifier verifier)
+        IPaymentVerifier verifier,
+        Microsoft.Extensions.Hosting.IHostEnvironment environment)
     {
         _db = db;
         _verifier = verifier;
+        _environment = environment;
     }
 
     public async Task<bool> FulfillAsync(
@@ -60,7 +63,8 @@ public sealed class PaymentFulfillmentService
                 return false;
 
             if (verification.Provider == "Iyzico" &&
-                order.PaymentEnvironment != "Sandbox")
+                (order.PaymentEnvironment != "Sandbox" ||
+                 _environment.EnvironmentName != "Development"))
                 return false;
 
             if (order.Status == "Fulfilled")

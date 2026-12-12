@@ -6,6 +6,7 @@ namespace REAL_ESTATE_CLEAN.Infrastructure.Payments;
 public sealed class IyzicoOptionsFactory
 {
     private readonly IConfiguration _configuration;
+    private readonly Microsoft.Extensions.Hosting.IHostEnvironment _environment;
 
     private const string SandboxUrl =
         "https://sandbox-api.iyzipay.com";
@@ -14,9 +15,11 @@ public sealed class IyzicoOptionsFactory
         "https://api.iyzipay.com";
 
     public IyzicoOptionsFactory(
-        IConfiguration configuration)
+        IConfiguration configuration,
+        Microsoft.Extensions.Hosting.IHostEnvironment environment)
     {
         _configuration = configuration;
+        _environment = environment;
     }
 
     public bool IsEnabled =>
@@ -30,6 +33,11 @@ public sealed class IyzicoOptionsFactory
 
         var mode =
             _configuration["Iyzico:Mode"] ?? "Sandbox";
+
+        if (mode == "Sandbox" &&
+            _environment.EnvironmentName != "Development")
+            throw new InvalidOperationException(
+                "Sandbox payments require Development environment.");
 
         var expectedUrl = mode switch
         {

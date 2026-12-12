@@ -11,17 +11,20 @@ public sealed class IyzicoPaymentVerifier : IPaymentVerifier
     private readonly IIyzicoCheckoutGateway _checkout;
     private readonly IIyzicoReportingGateway _reporting;
     private readonly IConfiguration _configuration;
+    private readonly Microsoft.Extensions.Hosting.IHostEnvironment _environment;
 
     public IyzicoPaymentVerifier(
         AppDbContext db,
         IIyzicoCheckoutGateway checkout,
         IIyzicoReportingGateway reporting,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        Microsoft.Extensions.Hosting.IHostEnvironment environment)
     {
         _db = db;
         _checkout = checkout;
         _reporting = reporting;
         _configuration = configuration;
+        _environment = environment;
     }
 
     public async Task<PaymentVerificationResult?> VerifyAsync(
@@ -68,7 +71,8 @@ public sealed class IyzicoPaymentVerifier : IPaymentVerifier
 
         var mode = _configuration["Iyzico:Mode"] ?? "Sandbox";
 
-        if (mode != "Sandbox")
+        if (mode != "Sandbox" ||
+            _environment.EnvironmentName != "Development")
             return null;
 
         if (_configuration["Iyzico:BaseUrl"] !=

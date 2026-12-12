@@ -49,6 +49,21 @@ public sealed class IyzicoCheckoutStartService
 
         var options = _optionsFactory.Create();
 
+        await using (var environmentScope =
+            _scopeFactory.CreateAsyncScope())
+        {
+            var environment = environmentScope.ServiceProvider
+                .GetRequiredService<
+                    Microsoft.Extensions.Hosting.IHostEnvironment>();
+
+            if (options.BaseUrl == "https://sandbox-api.iyzipay.com" &&
+                environment.EnvironmentName != "Development")
+            {
+                throw new InvalidOperationException(
+                    "Sandbox checkout requires Development environment.");
+            }
+        }
+
         var callbackUrl =
             _callbackOptions.GetCallbackUrl();
 
