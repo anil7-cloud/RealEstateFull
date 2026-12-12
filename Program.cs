@@ -628,6 +628,44 @@ builder.Services.AddScoped<
 
 var app = builder.Build();
 
+ // Estarelq canonical HTTPS redirects
+if (app.Environment.IsProduction())
+{
+    app.Use(async (context, next) =>
+    {
+        context.Response.OnStarting(() =>
+        {
+            var status = context.Response.StatusCode;
+            var location = context.Response.Headers.Location;
+
+            if (status >= 300 && status < 400 &&
+                location.Count == 1 &&
+                Uri.TryCreate(
+                    location.ToString(),
+                    UriKind.Absolute,
+                    out var target) &&
+                target.Scheme == Uri.UriSchemeHttp &&
+                string.Equals(
+                    target.Host,
+                    "realestatefull.onrender.com",
+                    StringComparison.OrdinalIgnoreCase) &&
+                target.IsDefaultPort &&
+                string.IsNullOrEmpty(target.UserInfo))
+            {
+                context.Response.Headers.Location =
+                    "https://realestatefull.onrender.com" +
+                    target.PathAndQuery +
+                    target.Fragment;
+            }
+
+            return Task.CompletedTask;
+        });
+
+        await next(context);
+    });
+}
+
+
 app.UseMiddleware<
     REAL_ESTATE_CLEAN.Infrastructure.Errors.ExceptionMiddleware>();
 
