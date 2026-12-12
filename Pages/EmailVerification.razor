@@ -105,6 +105,12 @@ else
         return client;
     }
 
+    protected override async Task OnInitializedAsync()
+    {
+        if (CurrentUser.IsAuthenticated)
+            await LoadAsync();
+    }
+
     private async Task LoadAsync()
     {
         busy = true;
